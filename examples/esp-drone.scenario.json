@@ -1,0 +1,28 @@
+{
+  "ambientC": 35,
+  "fabProfile": "jlcpcb-standard",
+  "rails": [
+    { "net": "/BAT", "voltage": 3.7, "source": ["J2"], "maxDropPct": 3, "maxCurrentA": 8 },
+    { "net": "/VMOTOR", "voltage": 3.7, "source": ["U3"], "maxDropPct": 5 },
+    { "net": "/3V3", "voltage": 3.3, "source": ["U1.3"], "maxDropPct": 3 },
+    { "net": "/GND", "voltage": 0, "source": ["J2"] }
+  ],
+  "regulators": [
+    { "ref": "U3", "inNet": "/BAT", "outNet": "/VMOTOR", "returnNet": "/GND", "type": "switch", "ronOhm": 0.016 }
+  ],
+  "loads": [
+    { "ref": "J3", "net": "/VMOTOR", "currentA": 1.5 },
+    { "ref": "J4", "net": "/VMOTOR", "currentA": 1.5 },
+    { "ref": "J5", "net": "/VMOTOR", "currentA": 1.5 },
+    { "ref": "J6", "net": "/VMOTOR", "currentA": 1.5 },
+    { "ref": "Q1", "returnNet": "/GND", "currentA": 1.5 },
+    { "ref": "Q2", "returnNet": "/GND", "currentA": 1.5 },
+    { "ref": "Q3", "returnNet": "/GND", "currentA": 1.5 },
+    { "ref": "Q4", "returnNet": "/GND", "currentA": 1.5 },
+    { "ref": "U5", "net": "/3V3", "returnNet": "/GND", "currentA": 0.001 }
+  ],
+  "parts": [
+    { "ref": "Q1", "powerW": 0.09 }, { "ref": "Q2", "powerW": 0.09 },
+    { "ref": "Q3", "powerW": 0.09 }, { "ref": "Q4", "powerW": 0.09 }
+  ]
+}

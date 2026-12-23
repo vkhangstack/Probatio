@@ -1,0 +1,4 @@
+# Demo board after the two wire fixes described in README.md
+CONFIG_BRINGUP_PIN_PWM=25
+CONFIG_BRINGUP_PIN_SDA=22
+CONFIG_BRINGUP_PIN_SCL=21

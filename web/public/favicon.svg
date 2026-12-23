@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Probatio</title>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6d77a"/>
+      <stop offset="1" stop-color="#b8860b"/>
+    </linearGradient>
+  </defs>
+  <!-- laurel wreath (corona laurea) -->
+  <g fill="url(#g)">
+    <path d="M32 58c-9.5-1-18-7-21.5-16.5l2.2-.8C16 49.4 23.6 54.9 32 55.8z"/>
+    <path d="M32 58c9.5-1 18-7 21.5-16.5l-2.2-.8C48 49.4 40.4 54.9 32 55.8z"/>
+    <g id="l">
+      <ellipse cx="9.5" cy="38" rx="2.4" ry="5.2" transform="rotate(-25 9.5 38)"/>
+      <ellipse cx="7.6" cy="29.5" rx="2.3" ry="5" transform="rotate(-8 7.6 29.5)"/>
+      <ellipse cx="8.6" cy="21" rx="2.2" ry="4.8" transform="rotate(12 8.6 21)"/>
+      <ellipse cx="12.5" cy="13.6" rx="2.1" ry="4.5" transform="rotate(32 12.5 13.6)"/>
+      <ellipse cx="14.6" cy="45.5" rx="2.3" ry="4.8" transform="rotate(-48 14.6 45.5)"/>
+      <ellipse cx="21" cy="51" rx="2.1" ry="4.4" transform="rotate(-66 21 51)"/>
+    </g>
+    <use href="#l" transform="matrix(-1 0 0 1 64 0)"/>
+  </g>
+  <!-- the board under test: a chip with pins, marked with a Roman V (probatum: approved) -->
+  <g stroke="#1e1b4b" stroke-width="2.4" stroke-linecap="round">
+    <path d="M26 21v-4M32 21v-4M38 21v-4M26 47v-4M32 47v-4M38 47v-4M21 27h-4M21 33h-4M21 39h-4M47 27h-4M47 33h-4M47 39h-4"/>
+  </g>
+  <rect x="21" y="21" width="22" height="22" rx="3" fill="#1e1b4b"/>
+  <path d="M26.5 27l5.5 11 5.5-11" fill="none" stroke="#f6d77a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

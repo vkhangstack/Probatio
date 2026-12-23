@@ -1,0 +1,51 @@
+menu "Board bring-up"
+
+    comment "Pin defaults are the demo board AS BUILT (30-pin DOIT DevKit V1)"
+
+    config BRINGUP_PIN_PWM
+        int "Motor gate PWM GPIO"
+        default 35
+        help
+            J2 pin 5 is GPIO35, which is input-only. The pin check reports this.
+            Use 25 after the rework in README.md.
+
+    config BRINGUP_PIN_SDA
+        int "I2C SDA GPIO"
+        default 22
+
+    config BRINGUP_PIN_SCL
+        int "I2C SCL GPIO"
+        default 1
+        help
+            J3 pin 3 is GPIO1, the console TX. Use 21 after the rework.
+
+    config BRINGUP_PWM_HZ
+        int "Motor PWM frequency (Hz)"
+        range 1000 25000
+        default 20000
+
+    config BRINGUP_MAX_DUTY_PCT
+        int "Highest duty in the load ramp (%)"
+        range 1 100
+        default 50
+
+    config BRINGUP_DUTY_STEP_PCT
+        int "Load ramp step (%)"
+        range 1 25
+        default 10
+
+    config BRINGUP_MAX_CURRENT_MA
+        int "Motor current limit (mA)"
+        range 50 3000
+        default 1000
+        help
+            The operator's ammeter reading is checked against this after each step.
+            The demo board's 0.3 mm /MOT_N trace reaches roughly 10 C rise near 1 A
+            (IPC-2221, 1 oz outer copper). Do not raise it without widening the trace.
+
+    config BRINGUP_REPLY_TIMEOUT_S
+        int "Seconds to wait for a current reading before stopping the motor"
+        range 5 120
+        default 30
+
+endmenu

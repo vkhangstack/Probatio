@@ -1,0 +1,9 @@
+{"ambientC":50,"airflowMs":0,"platingUm":25,"fabProfile":"jlcpcb-standard",
+ "rails":[{"net":"+12V","voltage":12,"source":["J1"],"maxDropPct":5},
+          {"net":"/MOT_N","voltage":12,"source":["J4.1"],"maxDropPct":5},
+          {"net":"+5V","voltage":5,"source":["U1"],"maxDropPct":5},
+          {"net":"GND","voltage":0,"source":["J1"],"maxDropPct":5}],
+ "loads":[{"ref":"Q1","net":"/MOT_N","returnNet":"GND","currentA":3},
+          {"ref":"J2","net":"+5V","returnNet":"GND","currentA":0.35}],
+ "regulators":[{"ref":"U1","inNet":"+12V","outNet":"+5V","returnNet":"GND","type":"switching","efficiency":0.85}],
+ "parts":[{"ref":"Q1","powerW":0.6},{"ref":"D3","powerW":0.75}]}

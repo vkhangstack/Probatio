@@ -1,0 +1,20 @@
+web/node_modules/
+web/dist/
+backend/data/
+/bin/
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+
+# Docs
+docs/_build/
+docs/_themes/
+
+# 
+graphify-out/
+firmware/*/build/
+probatio-data/
+examples/demo-board/*-graphify.txt
+.claude/
+.serena

@@ -1,0 +1,49 @@
+# Probatio: single container, SQLite in ./probatio-data.
+#   docker compose up -d                      # slim image
+#   PROBATIO_TARGET=firmware docker compose up -d --build  # run uploaded ESP32 firmware
+#   PROBATIO_TARGET=kicad docker compose up -d --build   # realistic 3D (amd64 / Rosetta)
+services:
+  # Data written by older kicad images belongs to uid 1000; every image now runs as 65532.
+  data-owner:
+    image: busybox:1.37
+    command: ["chown", "-R", "65532:65532", "/data"]
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./probatio-data:/data
+
+  probatio:
+    build:
+      context: .
+      target: ${PROBATIO_TARGET:-slim}
+    image: probatio:${PROBATIO_TARGET:-slim}
+    platform: ${PROBATIO_PLATFORM:-}
+    restart: unless-stopped
+    depends_on:
+      data-owner:
+        condition: service_completed_successfully
+    ports:
+      - "${PROBATIO_PORT:-8080}:8080"
+    environment:
+      WORKERS: "2"
+      LOG_FORMAT: json
+    volumes:
+      - ./probatio-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
