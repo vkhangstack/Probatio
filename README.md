@@ -100,6 +100,28 @@ make test         # go vet + go test (incl. HTTP + SQLite integration) + web bui
 make sqlc         # regenerate typed queries after editing db/queries/*.sql
 ```
 
+## Desktop app (Wails)
+
+`desktop/` is a native app (Go, [Wails v3](https://v3.wails.io)) with the same UI as the browser. The build also compiles
+the backend and ships it inside the app as `probatio-server`, so it needs no Docker and no separate server.
+
+```bash
+make desktop         # app + backend: desktop/bin/Probatio.app on macOS, packages on Linux and Windows
+make dev-desktop     # live reload; run make dev-api in another terminal
+```
+
+- **Server**: the app starts its own server on a free port of 127.0.0.1 and stops it when it quits. The database and
+  `server.log` are in `~/Library/Application Support/Probatio` (macOS), `~/.config/Probatio` (Linux) or
+  `%AppData%\Probatio` (Windows). KiCad and QEMU are used if they are installed on the computer.
+- **Another server**: click the server name in the header to use, for example, a shared one. `PROBATIO_SERVER=http://host:8080`
+  does it for one start.
+- **Real board over USB**: works without Chrome on macOS and Linux. Pick the port on the run's **Real board** tab. Closing
+  or reloading the app turns the motor off and resets the ESP32. On Windows use Chrome/Edge or the CLI.
+- **Files**: uploaded files of a revision are saved through the system's save dialog.
+- The macOS app is signed ad hoc and built for the Mac's own CPU. To give it to others, sign it with a Developer ID.
+- Build Linux packages (deb, rpm, Arch; GTK 4 and WebKitGTK 6.0) on Linux. The Windows installer needs NSIS;
+  without it, `cd desktop && .tools/v3.2.0/wails3 build GOOS=windows GOARCH=amd64` makes the two `.exe` files. Keep them in one folder.
+
 ## CLI (CI pipelines)
 
 ```bash

@@ -357,6 +357,21 @@ export const en = {
   'v3d.power': 'Power',
   'v3d.junction': 'Junction',
   'v3d.margin': 'Margin',
+
+  'live.unsupportedDesktop': 'The desktop app opens USB serial ports on macOS and Linux only. On this system open the server in Chrome or Edge, or use the CLI below.',
+  'live.port': 'USB serial port',
+  'live.noPorts': 'No USB serial port found. Use a data cable and install the CP210x/CH340 driver.',
+  'desktop.title': 'Probatio server',
+  'desktop.local': 'This computer',
+  'desktop.localHint': 'The server built into this app. Projects are stored on this computer.',
+  'desktop.other': 'Another server',
+  'desktop.address': 'Server address',
+  'desktop.hint': 'Where the Probatio API runs, e.g. http://localhost:8080. Projects stay on that server.',
+  'desktop.change': 'Change server',
+  'desktop.connect': 'Connect',
+  'desktop.checking': 'Connecting…',
+  'desktop.offline': 'Server not reachable',
+  'desktop.unreachable': 'Cannot reach {url}: {msg}',
 }
 
 export type Dict = Record<keyof typeof en, string>

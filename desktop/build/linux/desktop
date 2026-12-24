@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Probatio
+Comment=Checks whether a PCB design works, not just whether it is legal
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/Probatio %u
+Terminal=false
+Type=Application
+Icon=Probatio
+Categories=Utility;
+StartupWMClass=Probatio
+
+ 

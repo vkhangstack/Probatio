@@ -1,6 +1,6 @@
 VERSION ?= $(shell date +%Y.%m.%d)
 
-.PHONY: dev-api dev-web build test sqlc cli docker docker-kicad docker-firmware up up-kicad fw-test fw-build fw-flash bench
+.PHONY: desktop build-desktop dev-desktop test-desktop dev-api dev-web build test sqlc cli docker docker-kicad docker-firmware up up-kicad fw-test fw-build fw-flash bench
 
 dev-api:       ## API + workers on :8080, SQLite in backend/data/
 	cd backend && go run ./cmd/server
@@ -32,6 +32,26 @@ up:            ## run with docker compose (slim)
 
 up-kicad:      ## run with docker compose (realistic 3D)
 	PROBATIO_TARGET=kicad PROBATIO_PLATFORM=linux/amd64 docker compose up -d --build
+
+WAILS_VERSION := v3.2.0
+WAILS_BIN := desktop/.tools/$(WAILS_VERSION)/wails3
+# The Taskfiles call wails3 by name.
+WAILS := cd desktop && PATH="$(CURDIR)/$(dir $(WAILS_BIN)):$$PATH" wails3
+
+$(WAILS_BIN):
+	GOBIN="$(CURDIR)/$(dir $@)" go install github.com/wailsapp/wails/v3/cmd/wails3@$(WAILS_VERSION)
+
+desktop: $(WAILS_BIN) ## desktop app with its backend binary, in desktop/bin (Probatio.app on macOS)
+	$(WAILS) package
+
+build-desktop: desktop
+
+dev-desktop: export PROBATIO_SERVER ?= http://localhost:8080
+dev-desktop: $(WAILS_BIN) ## desktop app with live reload; needs a server (make dev-api)
+	$(WAILS) task dev
+
+test-desktop:
+	cd desktop && go vet ./... && go test ./...
 
 FW := firmware/bringup
 IDF_IMAGE ?= espressif/idf:v5.5.1

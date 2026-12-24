@@ -6,6 +6,7 @@
 //	DB_PATH            SQLite database file        (default ./data/probatio.db)
 //	STATIC_DIR         built web UI to serve       (default: none, API only)
 //	WORKERS            parallel simulation workers (default 2)
+//	EXIT_WITH_PARENT   1: shut down when stdin closes, i.e. when the desktop app that started it is gone
 //	LOG_FORMAT         text | json                 (default text)
 //	KICAD_CLI          kicad-cli binary            (auto-detected)
 //	KICAD_3DMODEL_DIR  KiCad 3D model library      (auto-detected)
@@ -21,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -66,6 +68,12 @@ func main() {
 	log := slog.New(handler)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if env("EXIT_WITH_PARENT", "") == "1" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
 
 	dbPath := env("DB_PATH", filepath.Join("data", "probatio.db"))
 	addr := env("ADDR", ":8080")

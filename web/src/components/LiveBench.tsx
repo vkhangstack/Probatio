@@ -1,7 +1,8 @@
 // Live control of the real board from the browser: Web Serial to firmware/bringup, in bring-up or command mode.
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type GPIOMap, type GPIOPin } from '../api'
+import { desktop, desktopInfo, desktopSerialPort, isDesktop } from '../desktop'
 import { useT } from '../i18n'
 import { BoardLink, BringupParser, kv, portLabel, webSerial, type BenchStep, type Reply } from '../serial'
 import { Card, cx } from '../ui'
@@ -33,6 +34,9 @@ export default function LiveBench({ revisionId, gpio }: { revisionId: number; gp
   const [manual, setManual] = useState('')
   const [i2c, setI2c] = useState('')
   const [showAll, setShowAll] = useState(false)
+  const [portPath, setPortPath] = useState('')
+  const ports = useQuery({ queryKey: ['desktop', 'serialPorts'], queryFn: desktop.serialPorts, enabled: isDesktop && desktopInfo().serial && !link, refetchInterval: 2000 })
+  const chosenPort = ports.data?.includes(portPath) ? portPath : (ports.data?.[0] ?? '')
   const linkRef = useRef<BoardLink | null>(null)
   const session = useRef({ parser: new BringupParser(), started: 0, log: '', uploading: false })
   const consoleEl = useRef<HTMLPreElement>(null)
@@ -98,7 +102,7 @@ export default function LiveBench({ revisionId, gpio }: { revisionId: number; gp
     setError('')
     setNotice('')
     try {
-      const port = await serial!.requestPort()
+      const port = isDesktop ? desktopSerialPort(chosenPort) : await serial!.requestPort()
       const l = await BoardLink.open(port)
       linkRef.current = l
       setLabel(portLabel(port))
@@ -208,10 +212,10 @@ export default function LiveBench({ revisionId, gpio }: { revisionId: number; gp
     if (r.ok && cmd.startsWith('PWM')) setPins((s) => ({ ...s, [motor]: { ok: true, text: r.text } }))
   }
 
-  if (!serial) {
+  if (isDesktop ? !desktopInfo().serial : !serial) {
     return (
       <Card title={t('live.title')}>
-        <p className="text-sm text-slate-600">{t('live.unsupported')}</p>
+        <p className="text-sm text-slate-600">{t(isDesktop ? 'live.unsupportedDesktop' : 'live.unsupported')}</p>
       </Card>
     )
   }
@@ -227,7 +231,15 @@ export default function LiveBench({ revisionId, gpio }: { revisionId: number; gp
         {!link ? (
           <div className="space-y-2">
             <p className="text-slate-600">{t('live.intro')}</p>
-            <button onClick={connect} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-700">{t('live.connect')}</button>
+            <div className="flex flex-wrap items-center gap-2">
+              {isDesktop && ports.data && ports.data.length > 0 && (
+                <select aria-label={t('live.port')} value={chosenPort} onChange={(e) => setPortPath(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 font-mono text-xs">
+                  {ports.data.map((p) => <option key={p}>{p}</option>)}
+                </select>
+              )}
+              <button disabled={isDesktop && !chosenPort} onClick={connect} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-700 disabled:opacity-50">{t('live.connect')}</button>
+              {isDesktop && ports.data?.length === 0 && <span className="text-xs text-slate-500">{t('live.noPorts')}</span>}
+            </div>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">

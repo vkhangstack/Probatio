@@ -4,6 +4,8 @@
 // ---------- the parts of Web Serial we use (not in TypeScript's DOM lib) ----------
 
 export interface SerialPortLike {
+  /** Device path, for ports opened by the desktop app. */
+  name?: string
   readable: ReadableStream<Uint8Array> | null
   writable: WritableStream<Uint8Array> | null
   open(o: { baudRate: number }): Promise<void>
@@ -26,6 +28,7 @@ export function webSerial(): SerialLike | null {
 const bridges: Record<number, string> = { 0x10c4: 'CP210x', 0x1a86: 'CH340', 0x0403: 'FTDI', 0x303a: 'ESP32 USB' }
 
 export function portLabel(p: SerialPortLike): string {
+  if (p.name) return p.name
   const i = p.getInfo?.() ?? {}
   if (i.usbVendorId == null) return 'Web Serial'
   const hex = (v?: number) => (v ?? 0).toString(16).padStart(4, '0')

@@ -1,4 +1,6 @@
 import { Link, Route, Routes } from 'react-router-dom'
+import DesktopServer from './components/DesktopServer'
+import { isDesktop } from './desktop'
 import { LangSwitch, useT } from './i18n'
 import Logo from './Logo'
 import ProjectPage from './pages/ProjectPage'
@@ -18,6 +20,7 @@ export default function App() {
           </Link>
           <span className="hidden text-sm text-slate-500 sm:inline">{t('app.tagline')}</span>
           <nav className="ml-auto flex items-center gap-3">
+            {isDesktop && <DesktopServer />}
             <Link to="/guide" className="text-sm font-medium text-slate-600 hover:text-slate-900">{t('nav.guide')}</Link>
             <LangSwitch />
           </nav>

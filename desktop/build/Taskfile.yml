@@ -1,0 +1,65 @@
+version: '3'
+
+# Shared by the platform Taskfiles. The frontend is ../web, the same UI the server serves, built in Vite's
+# "desktop" mode into assets/dist.
+
+tasks:
+  go:mod:tidy:
+    summary: Runs `go mod tidy`
+    internal: true
+    run: once
+    cmds:
+      - go mod tidy
+
+  install:frontend:deps:
+    summary: Installs the web UI's dependencies
+    run: once
+    dir: '{{.ROOT_DIR}}/../web'
+    sources:
+      - package.json
+      - package-lock.json
+    generates:
+      - node_modules/.package-lock.json
+    cmds:
+      - npm ci --no-audit --no-fund
+
+  build:frontend:
+    summary: Builds the web UI for embedding (skipped with DEV=true, which loads it from Vite)
+    run: once
+    dir: '{{.ROOT_DIR}}/../web'
+    deps:
+      - task: install:frontend:deps
+    cmds:
+      - cmd: '{{if eq .DEV "true"}}echo "DEV: the UI comes from Vite"{{else}}npm run build:desktop{{end}}'
+
+  build:server:
+    summary: Builds the backend, which the app starts as its own server
+    label: build:server ({{.TARGET_OS}}/{{.TARGET_ARCH}})
+    dir: '{{.ROOT_DIR}}/../backend'
+    cmds:
+      - go build -trimpath -ldflags="-s -w -X main.version={{.VERSION}}" -o "{{.ROOT_DIR}}/{{.BIN_DIR}}/probatio-server{{if eq .TARGET_OS "windows"}}.exe{{end}}" ./cmd/server
+    env:
+      GOOS: '{{.TARGET_OS}}'
+      GOARCH: '{{.TARGET_ARCH}}'
+      CGO_ENABLED: "0"
+
+  generate:icons:
+    summary: Generates the .icns, .ico and Linux PNG icons from appicon.png
+    run: once
+    dir: '{{.ROOT_DIR}}/build'
+    sources:
+      - appicon.png
+    generates:
+      - darwin/icons.icns
+      - windows/icon.ico
+      - linux/icons/512x512.png
+    cmds:
+      - wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico -linuxoutputdir linux/icons -linuxsizes 16,32,48,64,128,256,512
+
+  dev:frontend:
+    summary: Runs Vite for the desktop app
+    dir: '{{.ROOT_DIR}}/../web'
+    deps:
+      - task: install:frontend:deps
+    cmds:
+      - npm run dev:desktop -- --port {{.VITE_PORT}} --strictPort

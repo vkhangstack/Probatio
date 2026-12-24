@@ -2,9 +2,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense as ReactSuspense, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type BenchRun, type Finding, type FirmwareResult, type Report, type Run } from '../api'
+import { useServerStatus } from '../components/DesktopServer'
 import BoardView from '../components/BoardView'
 import LiveBench from '../components/LiveBench'
 import ScenarioEditor from '../components/ScenarioEditor'
+import { desktop, isDesktop } from '../desktop'
 import { useMsg, useT, type Key } from '../i18n'
 import { Card, ErrorBox, SevBadge, Spinner, Stat, VerdictBadge, cx, useFmtTime } from '../ui'
 
@@ -16,12 +18,23 @@ export default function RunPage() {
   const t = useT()
   const fmtTime = useFmtTime()
   const id = Number(useParams().id)
+  const [saveError, setSaveError] = useState<unknown>(null)
   const run = useQuery({
     queryKey: ['run', id],
     queryFn: () => api.run(id),
     refetchInterval: (q) => (q.state.data && (q.state.data.status === 'queued' || q.state.data.status === 'running') ? 1000 : false),
   })
   const rev = useQuery({ queryKey: ['revision', run.data?.revisionId], queryFn: () => api.revision(run.data!.revisionId), enabled: !!run.data })
+
+  // Webviews cannot download, so the desktop app saves through a native dialog.
+  const save = async (fileId: number, name: string) => {
+    setSaveError(null)
+    try {
+      await desktop.saveRevisionFile(run.data!.revisionId, fileId, name)
+    } catch (e) {
+      setSaveError(e)
+    }
+  }
 
   if (run.isLoading) return <Spinner label={t('run.loading')} />
   if (run.error) return <ErrorBox error={run.error} />
@@ -40,12 +53,13 @@ export default function RunPage() {
         {rev.data && (
           <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-500">
             {rev.data.files.map((f) => (
-              <a key={f.id} href={`/api/revisions/${r.revisionId}/files/${f.id}`} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono hover:bg-slate-200">
+              <a key={f.id} href={`/api/revisions/${r.revisionId}/files/${f.id}`} onClick={isDesktop ? (e) => { e.preventDefault(); void save(f.id, f.name) } : undefined} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono hover:bg-slate-200">
                 {f.kind}: {f.name}
               </a>
             ))}
           </div>
         )}
+        <ErrorBox error={saveError} />
       </div>
       {(r.status === 'queued' || r.status === 'running') && (
         <Card><Spinner label={r.status === 'queued' ? t('run.queued') : t('run.running')} /></Card>
@@ -419,7 +433,8 @@ const stepTone: Record<BenchRun['steps'][number]['result'], string> = {
 function BenchTab({ revisionId, report }: { revisionId: number; report: Report }) {
   const t = useT()
   const runs = useQuery({ queryKey: ['bench', revisionId], queryFn: () => api.benchRuns(revisionId), refetchInterval: 5000 })
-  const server = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8080'
+  const status = useServerStatus()
+  const server = isDesktop ? (status.data?.url ?? 'http://localhost:8080') : window.location.origin
   return (
     <div className="space-y-4">
       <LiveBench revisionId={revisionId} gpio={report.gpio} />

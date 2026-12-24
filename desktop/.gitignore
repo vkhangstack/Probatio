@@ -1,0 +1,7 @@
+.tools
+.task
+.wails
+bin
+assets/dist
+build/linux/*.desktop
+*.syso
