@@ -15,6 +15,7 @@ export interface ServerStatus {
 }
 
 interface WailsRuntime {
+  Browser: { OpenURL(url: string): Promise<void> }
   Call: { ByName(name: string, ...args: unknown[]): Promise<unknown> }
   Events: { On(name: string, fn: (e: { data: unknown }) => void): () => void }
 }
@@ -44,6 +45,9 @@ export const desktop = {
   saveRevisionFile: (revisionId: number, fileId: number, name: string) => call<string>('SaveRevisionFile', revisionId, fileId, name),
   serialPorts: () => call<string[]>('SerialPorts'),
 }
+
+/** Opens a web page in the user's browser; the app window has no tabs. */
+export const openInBrowser = (url: string) => void runtime?.Browser.OpenURL(url)
 
 const toBase64 = (b: Uint8Array) => btoa(String.fromCharCode(...b))
 const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))

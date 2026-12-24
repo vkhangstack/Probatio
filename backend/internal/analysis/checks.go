@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"boardcheck/internal/bom"
+	"boardcheck/internal/geom"
 	"boardcheck/internal/gerber"
 	"boardcheck/internal/kicad"
 )
@@ -440,27 +441,56 @@ func checkDFM(b *kicad.Board, fab FabProfile) []Finding {
 	}
 	// Courtyard overlaps (placement collisions)
 	fps := b.Footprints
+	under := map[string][]string{} // socketed module → parts below it
 	for i := 0; i < len(fps); i++ {
 		for j := i + 1; j < len(fps); j++ {
 			a, c := fps[i], fps[j]
-			if a.Layer != c.Layer || a.Ref == "" || c.Ref == "" {
+			if a.Layer != c.Layer || a.Ref == "" || c.Ref == "" || a.DNP || c.DNP || !takesSpace(a) || !takesSpace(c) {
 				continue
 			}
 			if a.Courtyard.Overlaps(c.Courtyard) {
-				ov := a.Courtyard.Intersect(c.Courtyard)
-				if ov.Area() < 0.05 {
+				area, center := geom.OverlapArea(courtyardOutline(a), courtyardOutline(c))
+				if area < 0.05 {
 					continue
 				}
-				x, y := at(ov.Center().X, ov.Center().Y)
-				fd := newFinding("dfm.courtyard."+a.Ref+"."+c.Ref, "dfm.courtyard", "dfm", SevWarning, Args{"a": a.Ref, "b": c.Ref, "area": fm(ov.Area(), 2)})
+				if underModule(a, c) {
+					under[a.Ref] = append(under[a.Ref], c.Ref)
+					continue
+				} else if underModule(c, a) {
+					under[c.Ref] = append(under[c.Ref], a.Ref)
+					continue
+				}
+				x, y := at(center.X, center.Y)
+				fd := newFinding("dfm.courtyard."+a.Ref+"."+c.Ref, "dfm.courtyard", "dfm", SevWarning, Args{"a": a.Ref, "b": c.Ref, "area": fm(area, 2)})
 				fd.X, fd.Y, fd.Refs = x, y, []string{a.Ref, c.Ref}
 				fs = append(fs, fd)
 			}
 		}
 	}
+	for _, f := range fps {
+		if parts := under[f.Ref]; len(parts) > 0 {
+			c := f.Courtyard.Center()
+			fd := newFinding("dfm.undermodule."+f.Ref, "dfm.undermodule", "dfm", SevInfo, Args{"ref": f.Ref, "list": list(parts)})
+			fd.X, fd.Y = at(c.X, c.Y)
+			fd.Refs = append([]string{f.Ref}, parts...)
+			fs = append(fs, fd)
+			delete(under, f.Ref)
+		}
+	}
 	// Unrouted pads: a net pad not touched by any track, via, zone or other pad on the same net
 	fs = append(fs, checkConnectivity(b)...)
 	return fs
+}
+
+// takesSpace is false for logos, fiducial text and other drawings without pads or a courtyard.
+func takesSpace(f *kicad.Footprint) bool { return len(f.Pads) > 0 || len(f.CourtyardOutline) > 0 }
+
+// courtyardOutline is the courtyard as drawn, or the bounding box when it is missing or not closed.
+func courtyardOutline(f *kicad.Footprint) []geom.Seg {
+	if geom.Closed(f.CourtyardOutline, 0.01) {
+		return f.CourtyardOutline
+	}
+	return f.Courtyard.Segs()
 }
 
 // checkConnectivity finds pads that are electrically isolated from the rest of their net.

@@ -106,6 +106,7 @@ type Report struct {
 	Thermal     *ThermalResult  `json:"thermal,omitempty"`
 	Firmware    *FirmwareResult `json:"firmware,omitempty"`
 	GPIO        *GPIOMap        `json:"gpio,omitempty"`
+	Params      []Param         `json:"params"`
 	Notes       []string        `json:"notes"`
 	NoteMsgs    []Msg           `json:"noteMsgs"`
 }
@@ -188,6 +189,7 @@ func Run(in Input) (*Report, error) {
 	// PWM lets through.
 	heat := firmwareHeat(board, sc, in.Firmware)
 	pwm := heat.scaled(sc)
+	heat = heat.averaged()
 	solve := func(prev *ThermalResult) (*PowerResult, []Finding, *ThermalResult) {
 		power, pfs := runPower(board, sc, prev)
 		hot := power
@@ -217,6 +219,7 @@ func Run(in Input) (*Report, error) {
 	}
 	rep.Findings = append(rep.Findings, pfs...)
 	rep.Thermal = th
+	rep.Params = paramsUsed(board, sc, th)
 	rep.Findings = append(rep.Findings, thermalFindings(th, sc)...)
 	if !th.Converged {
 		rep.Findings = append(rep.Findings, newFinding("thermal.solver", "thermal.solver", "thermal", SevWarning, nil))
@@ -638,8 +641,13 @@ func heatSources(b *kicad.Board, full Scenario, h heatLoads, pr *PowerResult) []
 		if f.DNP {
 			continue
 		}
-		theta, maxT := defaultThermal(f)
-		s := HeatSource{Ref: f.Ref, Layer: f.Layer, ThetaJB: theta, MaxTempC: maxT, rect: f.Courtyard}
+		theta, maxT := partThermal(f)
+		s := HeatSource{Ref: f.Ref, Layer: f.Layer, ThetaJB: theta, MaxTempC: maxT, rect: f.Courtyard, Socketed: isSocketed(f)}
+		if s.Socketed {
+			for _, p := range f.Pads {
+				s.pins = append(s.pins, p.At)
+			}
+		}
 		if s.Layer == "" {
 			s.Layer = "F.Cu"
 		}
@@ -660,7 +668,7 @@ func heatSources(b *kicad.Board, full Scenario, h heatLoads, pr *PowerResult) []
 		// regulators
 		handled := false
 		for _, rg := range sc.Regulators {
-			if rg.Ref != f.Ref {
+			if rg.Ref != f.Ref || isOffBoard(f) {
 				continue
 			}
 			iout := tree.output(rg)
@@ -680,6 +688,11 @@ func heatSources(b *kicad.Board, full Scenario, h heatLoads, pr *PowerResult) []
 			} else {
 				s.PowerW = (vin-vout)*iout + vin*rg.QuiescentA
 				s.setBasis("basis.linear", Args{"vin": fm(vin, 2), "vout": fm(vout, 2), "ma": fm(iout*1000, 0)})
+				if l, ok := loadA[f.Ref]; ok { // a dev board: its own current and what its LDO gives to the 3V3 rail
+					s.PowerW += vin * l.CurrentA
+					s.Assumed = l.Assumed
+					s.setBasis("basis.board", Args{"vin": fm(vin, 1), "vout": fm(vout, 1), "ma": milli(l.CurrentA), "ext": milli(iout)})
+				}
 			}
 			handled = true
 		}
@@ -690,8 +703,9 @@ func heatSources(b *kicad.Board, full Scenario, h heatLoads, pr *PowerResult) []
 				if !ok {
 					d = 1
 				}
-				s.PowerW = a * a * fetRon * d
-				s.setBasis("basis.fet", Args{"a": fm(a, 2), "ron": fm(fetRon*1000, 0), "duty": fm(d*100, 0)})
+				ron := lowSideRon(f)
+				s.PowerW = a * a * ron * d
+				s.setBasis("basis.fet", Args{"a": fm(a, 2), "ron": fm(ron*1000, 0), "duty": fm(d*100, 0)})
 				s.Assumed = true
 				handled = true
 			}
@@ -705,7 +719,7 @@ func heatSources(b *kicad.Board, full Scenario, h heatLoads, pr *PowerResult) []
 					v = railV[l.Net]
 				}
 				s.PowerW = v * l.CurrentA
-				s.setBasis("basis.load", Args{"v": fm(v, 2), "ma": fm(l.CurrentA*1000, 0)})
+				s.setBasis("basis.load", Args{"v": fm(v, 2), "ma": milli(l.CurrentA)})
 				s.Assumed = l.Assumed
 				// LEDs: most of the power is in the LED+resistor; approximate LED Vf
 				if bom.Prefix(f.Ref) == "D" {
@@ -758,6 +772,15 @@ func thermalFindings(th *ThermalResult, sc Scenario) []Finding {
 		case p.MarginC < 0 && !self:
 			cooked = append(cooked, fmt.Sprintf("%s %.0f°C/%.0f°C", p.Ref, p.BoardC, p.MaxTempC))
 			worstCooked = math.Max(worstCooked, p.BoardC)
+		case p.Socketed && self && p.MarginC < 15:
+			// The header contact is a guess, and so may be the current (a peak): worth measuring.
+			code, sev := "thermal.module", SevInfo
+			if !p.Assumed {
+				code, sev = "thermal.module.set", SevWarning
+			}
+			fd := newFinding("thermal.module."+p.Ref, code, "thermal", sev, Args{"ref": p.Ref, "tj": fm(p.JunctionC, 0), "max": fm(p.MaxTempC, 0), "w": fm(p.PowerW, 2), "tb": fm(p.BoardC, 0)})
+			fd.Refs, fd.X, fd.Y, fd.Value, fd.Limit = []string{p.Ref}, x, y, p.JunctionC, p.MaxTempC
+			fs = append(fs, fd)
 		case p.MarginC < 0:
 			fd := newFinding("thermal.over."+p.Ref, "thermal.over", "thermal", SevError, Args{"ref": p.Ref, "tj": fm(p.JunctionC, 0), "max": fm(p.MaxTempC, 0), "w": fm(p.PowerW, 2), "tb": fm(p.BoardC, 1), "amb": fm(sc.AmbientC, 0)})
 			fd.Refs, fd.X, fd.Y, fd.Value, fd.Limit = []string{p.Ref}, x, y, p.JunctionC, p.MaxTempC
@@ -784,6 +807,14 @@ func thermalFindings(th *ThermalResult, sc Scenario) []Finding {
 		fs = append(fs, fd)
 	}
 	return fs
+}
+
+// milli writes amps as mA, with a decimal only for small currents.
+func milli(a float64) string {
+	if a > 0 && a < 0.01 {
+		return fm(a*1000, 1)
+	}
+	return fm(a*1000, 0)
 }
 
 // normalize makes empty lists encode as [] (not null) for API clients.

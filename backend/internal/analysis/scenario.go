@@ -2,6 +2,7 @@
 package analysis
 
 import (
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -9,7 +10,6 @@ import (
 
 	"boardcheck/internal/bom"
 	"boardcheck/internal/kicad"
-	"boardcheck/internal/stm32sim"
 )
 
 // Scenario is the operating point the board is simulated at. Anything the
@@ -73,11 +73,24 @@ type PartThermal struct {
 
 var voltRe = regexp.MustCompile(`(?i)^[+]?(\d+)(?:[V.](\d+))?V?(?:\d+)?$`)
 
+// signalNetRe matches nets named after a rail that carry a signal: 5V_EN, 3V3_PG, VBUS_DET, USB_DP.
+var signalNetRe = regexp.MustCompile(`[_\-.](EN|ENABLE|PG|PGOOD|SENSE|SNS|FB|MON|ADC|AIN|DET|DETECT|CTRL|FAULT|FLT|DIV|OK|STAT)$|USB[_\-.]?(D?[PMN]|D[+\-]|C?_?CC\d|ID|SEL|SBU\d)\d?$|D[+\-]$|USB.*_D[PMN]$`)
+
 // NetVoltage guesses a supply voltage from a net name: +5V, 3V3, +3.3V, VCC_12V, VBUS.
 func NetVoltage(net string) (float64, bool) {
 	n := strings.ToUpper(strings.TrimPrefix(net, "/"))
 	if IsGround(n) {
 		return 0, true
+	}
+	if signalNetRe.MatchString(n) || strings.HasPrefix(n, "-") { // negative rails are not modelled
+		return 0, false
+	}
+	if m := regexp.MustCompile(`^\+?(?:VCC|VDDA?|VIO|V)_?(?:(\d+)V(\d)|(33|18|5))$`).FindStringSubmatch(n); m != nil {
+		if m[3] != "" {
+			return map[string]float64{"33": 3.3, "18": 1.8, "5": 5}[m[3]], true
+		}
+		v, _ := strconv.ParseFloat(m[1]+"."+m[2], 64)
+		return v, true
 	}
 	for _, tok := range regexp.MustCompile(`[_\-\s()]+`).Split(n, -1) {
 		tok = strings.TrimPrefix(tok, "+")
@@ -103,10 +116,12 @@ func NetVoltage(net string) (float64, bool) {
 	return 0, false
 }
 
+var groundRe = regexp.MustCompile(`^[ADPS]?GND(\d|PWR|REF|ISO|S)?$`)
+
 // IsGround reports whether a net name is a ground/return net.
 func IsGround(net string) bool {
 	n := strings.ToUpper(strings.TrimPrefix(net, "/"))
-	return n == "GND" || n == "GNDA" || n == "GNDD" || n == "AGND" || n == "DGND" || n == "PGND" || n == "VSS" || n == "0V" || strings.HasPrefix(n, "GND_") || n == "EARTH"
+	return n == "GND" || n == "GNDA" || n == "GNDD" || n == "AGND" || n == "DGND" || n == "PGND" || n == "VSS" || n == "0V" || strings.HasPrefix(n, "GND_") || groundRe.MatchString(n) || n == "EARTH"
 }
 
 // IsPowerNet reports whether a net looks like a supply rail.
@@ -150,20 +165,36 @@ func connectorVoltage(value string) (float64, bool) {
 }
 
 var powerConnRe = regexp.MustCompile(`(?i)(BATT|BAT_|PWR|POWER|VIN|DC.?IN|DC.?JACK|BARREL|SUPPLY|USB|INPUT|_IN\b|\bIN\b|CHARGE)`)
-var moduleRe = regexp.MustCompile(`(?i)(ESP32|ESP8266|DEVKIT|ARDUINO|NANO|PICO|STM32|MODULE|WROOM|WEMOS|NODEMCU)`)
-var regulatorRe = regexp.MustCompile(`(?i)(LDO|AMS1117|LM1117|REG|LM78|78[0-9]{2}|79[0-9]{2}|LM2596|LM2576|LM2678|XL40|XL60|XL7|MP1584|MP2307|MP2315|AP2[12][0-9]{2}|AP73[0-9]{2}|ME6211|RT9013|HT73|XC6206|MIC5[0-9]{3}|NCP1117|SPX3819|TPS5|TPS6|TPS7|TLV7|MCP1700|MCP1702|LP2985|BUCK|BOOST|DC-DC|DCDC|MINI360|SY8)`)
+var regulatorRe = regexp.MustCompile(`(?i)(LDO|1117|\bREG|REGULATOR|LM78|\b(?:[A-Z]{1,3}-?)?7[89][LM]?(?:05|06|08|09|10|12|15|18|24|33)|R-78|LM2596|LM2576|LM2678|XL40|XL60|XL7|MP1584|MP2307|MP2315|AP2[12][0-9]{2}|AP73[0-9]{2}|ME6211|RT9013|HT73|XC6206|MIC5[0-9]{3}|NCP1117|SPX3819|TPS5|TPS6|TPS7|TLV7|MCP1700|MCP1702|LP2985|LP5907|LM317|LM2940|LM2675|AP63[0-9]{3}|BUCK|BOOST|DC-DC|DCDC|MINI360|SY8)`)
 
 var clampDiodeRe = regexp.MustCompile(`(?i)(ZENER|BZT|BZX|MMSZ|SMAJ|SMBJ|SMCJ|P6KE|1\.5KE|TVS|ESD|PESD)`)
 
-// sensorRe matches low-power sensors, which draw a few mA at most.
-var sensorRe = regexp.MustCompile(`\b(ENS[12][0-9]{2}|BM[EPIA][0-9]{3}|SHT[0-9]|AHT[0-9]|HDC[0-9]{4}|HTU[0-9]|SI70[0-9]{2}|MPU-?[0-9]{4}|ICM-?[0-9]{5}|LSM[0-9]|LIS[0-9]|QMC[0-9]{4}|HMC[0-9]{4}|INA[0-9]{3}|TMP[0-9]{3}|LM75|DS18B20|VEML[0-9]{4}|BH1750|SGP[0-9]{2}|MAX31[0-9]{3})`)
+// sensorRe matches sensors, converters, memories, op-amps and logic, which draw a few mA at most.
+var sensorRe = regexp.MustCompile(`\b(ENS[12][0-9]{2}|BM[EPIA][0-9]{3}|SHT[0-9]|AHT[0-9]|HDC[0-9]{4}|HTU[0-9]|SI70[0-9]{2}|MPU-?[0-9]{4}|ICM-?[0-9]{5}|LSM[0-9]|LIS[0-9]|QMC[0-9]{4}|HMC[0-9]{4}|INA[0-9]{3}|TMP[0-9]{3}|LM75|DS18B20|ADS1[01]1[0-9]|MCP3[0-9]{3}|MCP4725|MCP23[0-9]{3}|PCF85[0-9]{2}|PCF8574|TCA95[0-9]{2}|DS3231|DS1307|(AT)?24L?C[0-9]+|LM358|LM393|LM324|MCP600[0-9]|TXS0[0-9]{3}|74[A-Z]{2,4}[0-9]+|VEML[0-9]{4}|BH1750|SGP[0-9]{2}|MAX31[0-9]{3})`)
 
 // seriesRank orders candidate pass elements: fuse and reverse-polarity FET first.
 func seriesRank(f *kicad.Footprint) int {
 	return map[string]int{"F": 0, "Q": 1, "JP": 2, "SW": 3, "FB": 4, "L": 5, "R": 6, "D": 7}[bom.Prefix(f.Ref)]
 }
 
-func isRegulator(f *kicad.Footprint) bool { return regulatorRe.MatchString(f.Value + " " + f.Lib) }
+var linearRe = regexp.MustCompile(`(?i)LDO|1117|LM78|\b(?:L|MC|UA|KA|NJM|TS|LM)?7[89][LM]?(?:05|06|08|09|10|12|15|18|24|33)|AP2[12][0-9]{2}|AP73[0-9]{2}|ME6211|RT9013|HT73|XC6206|MIC5[0-9]{3}|SPX3819|TPS7|MCP170|LP2985|LP5907|LM317|LM2940|TLV7`)
+
+// regulatorType is "linear", "switching" or "" for other parts. Names the patterns do not know are looked up
+// in KiCad's regulator libraries.
+func regulatorType(f *kicad.Footprint) string {
+	switch v := f.Value + " " + f.Lib; {
+	case !regulatorRe.MatchString(v):
+		if p := installedKicad().find(f); p != nil {
+			return p.regulator
+		}
+		return ""
+	case linearRe.MatchString(v):
+		return "linear"
+	}
+	return "switching"
+}
+
+func isRegulator(f *kicad.Footprint) bool { return regulatorType(f) != "" }
 
 // seriesParts can sit in a supply path between a connector and a rail (fuse, reverse-polarity FET/diode, ferrite, jumper, shunt).
 func isSeriesPart(f *kicad.Footprint) bool {
@@ -182,23 +213,28 @@ func isSeriesPart(f *kicad.Footprint) bool {
 
 // defaultLoadA is the current assumed for a part on a rail when the user gave none.
 func defaultLoadA(f *kicad.Footprint) float64 {
+	if s := specFor(f); s != nil && s.LoadA > 0 {
+		return s.LoadA
+	}
 	switch bom.Prefix(f.Ref) {
-	case "U", "IC":
+	case "U", "IC", "A", "MOD":
 		if isRegulator(f) {
 			return 0.005 // regulator whose output could not be traced: only its quiescent current
 		}
 		v := strings.ToUpper(f.Value + " " + f.Lib)
+		if a, ok := mcuLoadA(f); ok {
+			return a
+		}
 		switch {
-		case strings.Contains(v, "ESP32-H2") || strings.Contains(v, "ESP32H2"):
-			return 0.14 // 802.15.4/BLE TX peaks, no Wi-Fi
-		case strings.Contains(v, "ESP32") || strings.Contains(v, "ESP-") || strings.Contains(v, "WROOM"):
-			return 0.35 // Wi-Fi TX peaks
 		case strings.Contains(v, "BTS79") || strings.Contains(v, "DRV") || strings.Contains(v, "L298") || strings.Contains(v, "MOTOR"):
 			return 2
 		case strings.Contains(v, "555"):
 			return 0.01
 		case sensorRe.MatchString(v):
 			return 0.005
+		}
+		if a := peripheralLoadA(f); a > 0 {
+			return a
 		}
 		return 0.05
 	case "D", "LED":
@@ -210,14 +246,11 @@ func defaultLoadA(f *kicad.Footprint) float64 {
 		return 1
 	case "BZ", "LS":
 		return 0.03
-	case "J", "P", "CN", "U_MOD":
-		if _, ok := stm32sim.FindChip(f.Value + " " + f.Lib); ok {
-			return 0.1 // STM32 board: no radio
+	case "J", "P", "CN", "X", "U_MOD":
+		if a, ok := mcuLoadA(f); ok {
+			return a // board plugged into this connector
 		}
-		if moduleRe.MatchString(f.Value + " " + f.Lib) {
-			return 0.35 // dev board plugged into headers (ESP32 Wi-Fi peaks)
-		}
-		return 0
+		return peripheralLoadA(f)
 	}
 	return 0
 }
@@ -257,7 +290,8 @@ func AutoComplete(sc Scenario, b *kicad.Board) Scenario {
 			}
 		}
 	}
-	if len(sc.Regulators) == 0 {
+	inferRegs := len(sc.Regulators) == 0
+	if inferRegs {
 		sc.Regulators = inferRegulators(b, gnd)
 		for _, r := range sc.Regulators {
 			sc.assume("assumed.reg", Args{"ref": r.Ref, "in": r.InNet, "out": r.OutNet, "type": r.Type})
@@ -280,6 +314,31 @@ func AutoComplete(sc Scenario, b *kicad.Board) Scenario {
 			sc.Rails = append(sc.Rails, Rail{Net: m.V3Net, Voltage: 3.3, Source: []string{m.V3Pin}, MaxDropPct: 5, MaxCurrentA: devkit3V3Budget, Assumed: true})
 			have[m.V3Net] = true
 			sc.assume("assumed.rail3v3", Args{"net": m.V3Net, "pin": m.V3Pin, "max": fm(devkit3V3Budget*1000, 0)})
+		}
+	}
+	// Dev boards drawn as one footprint: they draw from their 5V pin and make 3V3 themselves.
+	var boards []boardSupply
+	if inferRegs {
+		boards = boardSupplies(b, padsOnNet, sc.Regulators, modRef)
+	}
+	for _, s := range boards {
+		if s.inNet != "" {
+			sc.Regulators = append(sc.Regulators, Regulator{Ref: s.f.Ref, InNet: s.inNet, OutNet: s.v3Net, ReturnNet: gnd, Type: "linear"})
+			sc.assume("assumed.boardldo", Args{"ref": s.f.Ref, "in": s.inNet, "out": s.v3Net, "max": fm(boardLDOLeft*1000, 0)})
+			if len(s.inSrc) > 0 && !have[s.inNet] {
+				sc.Rails = append(sc.Rails, Rail{Net: s.inNet, Voltage: s.inV, Source: s.inSrc, MaxDropPct: boardInputDropPct(s.inV), Assumed: true})
+				have[s.inNet] = true
+				sc.assume("assumed.rail", Args{"net": s.inNet, "v": fm(s.inV, 1), "src": s.inSrc[0]})
+			}
+		}
+		if !have[s.v3Net] {
+			r := Rail{Net: s.v3Net, Voltage: 3.3, Source: []string{s.f.Ref}, MaxDropPct: 5, Assumed: true}
+			if s.inNet != "" { // otherwise the board's own current is on this rail too
+				r.MaxCurrentA = boardLDOLeft
+			}
+			sc.Rails = append(sc.Rails, r)
+			have[s.v3Net] = true
+			sc.assume("assumed.rail", Args{"net": s.v3Net, "v": "3.3", "src": s.f.Ref})
 		}
 	}
 	// Supply rails
@@ -366,12 +425,52 @@ func AutoComplete(sc Scenario, b *kicad.Board) Scenario {
 			sc.assume("assumed.load", Args{"ref": m.Name + " (" + ref + ")", "ma": fm(devkitDrawA*1000, 0), "net": m.VinNet})
 		}
 	}
+	if !userLoads {
+		for _, s := range boards {
+			a, ok := mcuLoadA(s.f)
+			net := s.inNet
+			if net == "" {
+				net = s.v3Net
+			}
+			if !ok || !have[net] {
+				continue
+			}
+			dup := false
+			for _, l := range sc.Loads {
+				dup = dup || l.Ref == s.f.Ref
+			}
+			if dup {
+				continue
+			}
+			sc.Loads = append(sc.Loads, Load{Ref: s.f.Ref, Net: net, ReturnNet: gnd, CurrentA: a, Assumed: true})
+			sc.assume("assumed.load", Args{"ref": s.f.Ref, "ma": fm(a*1000, 0), "net": net})
+		}
+	}
+	if userLoads {
+		// The scenario editor sends back every load, including guesses nobody changed. Those stay guesses.
+		guess := AutoComplete(Scenario{}, b).Loads
+		for i, l := range sc.Loads {
+			for _, g := range guess {
+				if g.Ref == l.Ref && g.Net == l.Net && math.Abs(g.CurrentA-l.CurrentA) < 1e-9 {
+					sc.Loads[i].Assumed = true
+				}
+			}
+		}
+	}
+	for _, l := range sc.Loads {
+		if isWifiPeak(l) {
+			sc.assume("assumed.avg", Args{"ref": l.Ref, "ma": fm(l.CurrentA*1000, 0), "avg": fm(wifiAvgA*1000, 0)})
+		}
+	}
 	for i := range sc.Loads {
 		if sc.Loads[i].ReturnNet == "" {
 			sc.Loads[i].ReturnNet = gnd
 		}
 	}
 	sort.SliceStable(sc.Rails, func(i, j int) bool { return sc.Rails[i].Net < sc.Rails[j].Net })
+	if inferRegs {
+		sc.applySpecs(b)
+	}
 	return sc
 }
 
@@ -381,6 +480,11 @@ func AutoComplete(sc Scenario, b *kicad.Board) Scenario {
 // FET, diode…) that leads back to a power-input connector; a power-input connector
 // directly on the net; a plugged-in module (dev-board 3V3/5V pins).
 func guessSource(pads []*kicad.Pad, b *kicad.Board, regs []Regulator, net string) ([]string, *kicad.Footprint) {
+	return findSource(pads, b, regs, net, true)
+}
+
+// findSource is guessSource; without weak it leaves out the guesses that rest on a connector's shape.
+func findSource(pads []*kicad.Pad, b *kicad.Board, regs []Regulator, net string, weak bool) ([]string, *kicad.Footprint) {
 	for _, r := range regs {
 		if r.OutNet == net {
 			return []string{r.Ref}, nil
@@ -417,21 +521,34 @@ func guessSource(pads []*kicad.Pad, b *kicad.Board, regs []Regulator, net string
 			return []string{r}, c
 		}
 	}
+	// behind a diode, fuse, ferrite or load switch from a regulated rail (+5V → D1 → +5V_USB)
+	if v, ok := NetVoltage(net); ok && !IsGround(net) && IsPowerNet(net) {
+		if ref, from := seriesFeed(b, net, true); ref != "" {
+			for _, r := range regs {
+				if w, _ := NetVoltage(from); r.OutNet == from && math.Abs(w-v) <= 0.2*v {
+					return []string{ref}, nil
+				}
+			}
+		}
+	}
+	if !weak {
+		return nil, nil
+	}
 	// dev-board/module pins (e.g. the 3V3 pin of an ESP32 DevKit)
 	if !IsGround(net) {
 		for _, r := range sorted {
 			f := b.FootprintByRef(r)
-			if f != nil && isConnector(f) && moduleRe.MatchString(f.Value+" "+f.Lib) {
+			if f != nil && isConnector(f) && isMCUBoard(f) {
 				if _, ok := NetVoltage(net); ok {
 					return []string{r}, nil
 				}
 			}
 		}
 	}
-	// any 2-pin connector carrying the net and ground
+	// a connector that carries only the net and ground, unless its name says it feeds something else
 	for _, r := range sorted {
 		f := b.FootprintByRef(r)
-		if f != nil && isConnector(f) && len(f.Pads) <= 3 && hasGround(f) {
+		if f != nil && isConnector(f) && len(f.Pads) <= 3 && hasGround(f) && onlySupply(f, net) && !outletRe.MatchString(f.Value) {
 			return []string{r}, f
 		}
 	}
@@ -447,14 +564,33 @@ func isConnector(f *kicad.Footprint) bool {
 }
 
 func isPowerConnector(f *kicad.Footprint) bool {
-	if !isConnector(f) || moduleRe.MatchString(f.Value) {
+	if !isConnector(f) || mcuBoardRe.MatchString(connFamilyRe.ReplaceAllString(f.Value, "")) {
 		return false
+	}
+	if outletRe.MatchString(f.Value) && !inletRe.MatchString(f.Value) {
+		return false // "FAN POWER", "SENSOR INPUT", "5V OUT"
 	}
 	if bom.Prefix(f.Ref) == "BT" || powerConnRe.MatchString(f.Value) {
 		return true
 	}
 	lib := strings.ToUpper(f.Lib)
 	return strings.Contains(lib, "BARREL") || strings.Contains(lib, "DCJACK") || strings.Contains(lib, "BATTERY")
+}
+
+// outletRe matches connectors that supply something or carry a signal; inletRe those that power the board.
+var (
+	outletRe = regexp.MustCompile(`(?i)(\bFANS?\b|\bLEDS?\b|\bLIGHTS?\b|\bLAMP|\bPUMP|\bVALVE|\bMOTOR|\bSERVO|\bRELAY|\bHEATER|\bBUZZER|\bSPEAKER|SENSOR|PROBE|SIGNAL|AUDIO|\bMIC\b|BUTTON|SWITCH|\bMODULE\b|\bOUT\b|_OUT\b|OUTPUT)`)
+	inletRe  = regexp.MustCompile(`(?i)(BATT|\bBAT\b|DC.?IN|DC.?JACK|BARREL|USB|VIN|MAINS|CHARGE)`)
+)
+
+// onlySupply reports whether every connected pad of f is on net or ground.
+func onlySupply(f *kicad.Footprint, net string) bool {
+	for _, p := range f.Pads {
+		if isUsedNet(p.Net) && p.Net != net && !IsGround(p.Net) {
+			return false
+		}
+	}
+	return true
 }
 
 func hasGround(f *kicad.Footprint) bool {
@@ -549,11 +685,7 @@ func inferRegulators(b *kicad.Board, gnd string) []Regulator {
 		if in == "" || out2 == "" {
 			continue
 		}
-		typ := "switching"
-		v := strings.ToUpper(f.Value + " " + f.Lib)
-		if regexp.MustCompile(`LDO|1117|LM78|78[0-9]{2}|AP2[12][0-9]{2}|AP73[0-9]{2}|ME6211|RT9013|HT73|XC6206|MIC5[0-9]{3}|SPX3819|TPS7|MCP170|LP2985|TLV7`).MatchString(v) {
-			typ = "linear"
-		}
+		typ := regulatorType(f)
 		out = append(out, Regulator{Ref: f.Ref, InNet: in, OutNet: out2, ReturnNet: gnd, Type: typ, Efficiency: map[bool]float64{true: 0.85, false: 0}[typ == "switching"]})
 	}
 	return out

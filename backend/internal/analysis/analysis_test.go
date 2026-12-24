@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -147,6 +148,99 @@ func TestEmptyListsEncodeAsArrays(t *testing.T) {
 	for _, k := range []string{`"findings":[`, `"copperLayers":[`, `"nets":[`} {
 		if !strings.Contains(string(b), k) {
 			t.Errorf("%s missing in %s", k, b[:200])
+		}
+	}
+}
+
+// A round buzzer next to a diode and a resistor (from a real board): only the corners of the buzzer's
+// bounding box reach them, so it must not be reported. Parts that really collide still are.
+func TestRoundCourtyard(t *testing.T) {
+	part := func(ref string, x, y float64, courtyard string) string {
+		return fmt.Sprintf(`(footprint "x" (layer "F.Cu") (at %g %g) (property "Reference" "%s") %s)`, x, y, ref, courtyard)
+	}
+	box := func(w, h float64) string {
+		return fmt.Sprintf(`(fp_rect (start %g %g) (end %g %g) (layer "F.CrtYd"))`, -w/2, -h/2, w/2, h/2)
+	}
+	b, err := kicad.ParseBoard(`(kicad_pcb (version 20240108) (generator "test") (layers (0 "F.Cu" signal) (31 "B.Cu" signal))
+		(gr_rect (start 0 0) (end 60 60) (layer "Edge.Cuts"))` +
+		part("BZ1", 30, 30, `(fp_circle (center 0 0) (end 6.25 0) (layer "F.CrtYd"))`) +
+		part("D8", 35.8, 35.6, box(2.3, 2.3)) +
+		part("R31", 24.4, 35.7, box(1.9, 1.9)) +
+		part("C1", 30, 36.5, box(2, 2)) + `)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range checkDFM(b, FabProfiles["jlcpcb-standard"]) {
+		if f.Code == "dfm.courtyard" {
+			got = append(got, strings.Join(f.Refs, "/"))
+		}
+	}
+	if strings.Join(got, " ") != "BZ1/C1" {
+		t.Fatalf("courtyard overlaps: %v", got)
+	}
+}
+
+// The same module soldered down and on female headers: on headers the board stays cooler, the module gets
+// hotter, and no heat is lost from the balance.
+func TestSocketedModule(t *testing.T) {
+	solve := func(note string) (*kicad.Footprint, *ThermalResult) {
+		pads := ""
+		for i := 0; i < 9; i++ {
+			for j, x := range []float64{0, 15.24} {
+				pads += fmt.Sprintf(`(pad "%d" thru_hole circle (at %g %g) (size 1.7 1.7) (drill 1) (layers "*.Cu"))`, i+9*j+1, x, float64(i)*2.54)
+			}
+		}
+		b, err := kicad.ParseBoard(`(kicad_pcb (version 20240108) (generator "test") (layers (0 "F.Cu" signal) (31 "B.Cu" signal))
+			(gr_rect (start 0 0) (end 80 50) (layer "Edge.Cuts"))
+			(footprint "x:ESP32-S3_SuperMini" (layer "F.Cu") (at 30 12) (property "Reference" "U1") (property "Value" "ESP32-S3")
+			(property "Socket" "` + note + `")` + pads + `))`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.ResolvePadLayers()
+		f := b.Footprints[0]
+		s := HeatSource{Ref: "U1", Layer: "F.Cu", PowerW: 1.1, ThetaJB: 12, MaxTempC: 105, Socketed: isSocketed(f), rect: f.Courtyard}
+		for _, p := range f.Pads {
+			s.pins = append(s.pins, p.At)
+		}
+		return f, SolveThermal(b, []HeatSource{s}, nil, 25, 0, 20, 3000)
+	}
+	_, soldered := solve("")
+	f, socketed := solve("2x female header 1x09, H=8.5mm (module plugs in, not soldered)")
+	a, c := soldered.Parts[0], socketed.Parts[0]
+	if a.Socketed || !c.Socketed {
+		t.Fatalf("socketed: %v, %v", a.Socketed, c.Socketed)
+	}
+	if socketed.MaxC > soldered.MaxC-5 || c.JunctionC < a.JunctionC+5 || socketed.TotalW != soldered.TotalW {
+		t.Errorf("board %.1f → %.1f °C, module %.1f → %.1f °C", soldered.MaxC, socketed.MaxC, a.JunctionC, c.JunctionC)
+	}
+	if f.Ref = "J1"; isSocketed(f) {
+		t.Error("a connector is not a module")
+	}
+}
+
+// Loads sent back unchanged by the scenario editor are still guesses; an edited one is the user's.
+func TestUnchangedLoadsStayAssumed(t *testing.T) {
+	b, err := kicad.ParseBoard(testBoard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ResolvePadLayers()
+	sent := AutoComplete(Scenario{}, b)
+	if len(sent.Loads) == 0 {
+		t.Fatal("no load inferred")
+	}
+	for _, edited := range []bool{false, true} {
+		loads := append([]Load{}, sent.Loads...)
+		for i := range loads {
+			loads[i].Assumed = false
+		}
+		if edited {
+			loads[0].CurrentA += 0.01
+		}
+		if got := AutoComplete(Scenario{Rails: sent.Rails, Loads: loads}, b).Loads[0].Assumed; got == edited {
+			t.Errorf("edited=%v: assumed=%v", edited, got)
 		}
 	}
 }

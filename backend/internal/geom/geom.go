@@ -1,7 +1,10 @@
 // Package geom has the small 2D geometry kit used by the parsers and simulators (mm units).
 package geom
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 type Pt struct{ X, Y float64 }
 
@@ -73,6 +76,103 @@ func (r Rect) Overlaps(o Rect) bool {
 }
 func (r Rect) Intersect(o Rect) Rect {
 	return Rect{Pt{math.Max(r.Min.X, o.Min.X), math.Max(r.Min.Y, o.Min.Y)}, Pt{math.Min(r.Max.X, o.Max.X), math.Min(r.Max.Y, o.Max.Y)}}
+}
+
+// Segs returns the four sides.
+func (r Rect) Segs() []Seg {
+	b, d := Pt{r.Max.X, r.Min.Y}, Pt{r.Min.X, r.Max.Y}
+	return []Seg{{r.Min, b}, {b, r.Max}, {r.Max, d}, {d, r.Min}}
+}
+
+// Closed reports whether every segment end meets another segment's end within tol.
+func Closed(segs []Seg, tol float64) bool {
+	for i, s := range segs {
+		for _, p := range [2]Pt{s.A, s.B} {
+			met := false
+			for j, o := range segs {
+				if i != j && (o.A.Near(p, tol) || o.B.Near(p, tol)) {
+					met = true
+					break
+				}
+			}
+			if !met {
+				return false
+			}
+		}
+	}
+	return len(segs) > 0
+}
+
+// OverlapArea returns the area two closed outlines share and its centroid. The outlines may be concave
+// and their segments in any order. It adds up thin horizontal strips.
+func OverlapArea(a, b []Seg) (float64, Pt) {
+	ra, rb := segBounds(a), segBounds(b)
+	if ra.Empty() || rb.Empty() || !ra.Overlaps(rb) {
+		return 0, Pt{}
+	}
+	a, b = uniqueSegs(a), uniqueSegs(b)
+	box := ra.Intersect(rb)
+	n := int(math.Min(2000, math.Ceil(box.H()/0.01)))
+	dy := box.H() / float64(n)
+	var area, mx, my float64
+	for k := 0; k < n; k++ {
+		y := box.Min.Y + (float64(k)+0.5)*dy
+		xa, xb := crossings(a, y), crossings(b, y)
+		for i := 0; i+1 < len(xa); i += 2 {
+			for j := 0; j+1 < len(xb); j += 2 {
+				lo, hi := math.Max(xa[i], xb[j]), math.Min(xa[i+1], xb[j+1])
+				if hi > lo {
+					d := (hi - lo) * dy
+					area += d
+					mx += d * (lo + hi) / 2
+					my += d * y
+				}
+			}
+		}
+	}
+	if area == 0 {
+		return 0, Pt{}
+	}
+	return area, Pt{mx / area, my / area}
+}
+
+// uniqueSegs drops empty segments and repeats: an outline drawn twice would otherwise cancel itself out.
+func uniqueSegs(segs []Seg) []Seg {
+	const tol = 1e-3
+	var out []Seg
+next:
+	for _, s := range segs {
+		if s.A.Near(s.B, 1e-9) {
+			continue
+		}
+		for _, o := range out {
+			if o.A.Near(s.A, tol) && o.B.Near(s.B, tol) || o.A.Near(s.B, tol) && o.B.Near(s.A, tol) {
+				continue next
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func segBounds(segs []Seg) Rect {
+	r := EmptyRect()
+	for _, s := range segs {
+		r = r.Add(s.A).Add(s.B)
+	}
+	return r
+}
+
+// crossings returns the sorted x where the outline crosses the horizontal line at y.
+func crossings(segs []Seg, y float64) []float64 {
+	var xs []float64
+	for _, s := range segs {
+		if (s.A.Y > y) != (s.B.Y > y) {
+			xs = append(xs, s.A.X+(y-s.A.Y)*(s.B.X-s.A.X)/(s.B.Y-s.A.Y))
+		}
+	}
+	sort.Float64s(xs)
+	return xs
 }
 
 // Transform rotates local point p by rot degrees (KiCad: CCW positive with Y down => clockwise on screen) and offsets by at.

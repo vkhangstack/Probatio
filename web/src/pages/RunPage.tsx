@@ -1,18 +1,27 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense as ReactSuspense, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type BenchRun, type Finding, type FirmwareResult, type Report, type Run } from '../api'
+import { api, type BenchRun, type Finding, type FirmwareResult, type Param, type Report, type Run } from '../api'
 import { useServerStatus } from '../components/DesktopServer'
 import BoardView from '../components/BoardView'
 import LiveBench from '../components/LiveBench'
 import ScenarioEditor from '../components/ScenarioEditor'
-import { desktop, isDesktop } from '../desktop'
+import { desktop, isDesktop, openInBrowser } from '../desktop'
 import { useMsg, useT, type Key } from '../i18n'
 import { Card, ErrorBox, SevBadge, Spinner, Stat, VerdictBadge, cx, useFmtTime } from '../ui'
 
 const Board3D = lazy(() => import('../components/Board3D'))
 
 type Tab = 'findings' | 'power' | 'thermal' | 'fab' | 'firmware' | 'bench' | 'scenario' | 'history'
+
+// dropLimit is the drop the scenario allows on a rail, in percent.
+function dropLimit(report: Report, net: string): number {
+  return report.scenario.rails?.find((r) => r.net === net)?.maxDropPct || 5
+}
+
+function dropTone(drop: number, limit: number): 'bad' | 'warn' | 'good' {
+  return drop > limit ? 'bad' : drop > 0.6 * limit ? 'warn' : 'good'
+}
 
 export default function RunPage() {
   const t = useT()
@@ -83,7 +92,11 @@ function ReportView({ run, report }: { run: Run; report: Report }) {
   const nav = useNavigate()
   const qc = useQueryClient()
   const s = report.score
-  const worstDrop = Math.max(0, ...(report.power?.loads ?? []).filter((l) => l.connected).map((l) => l.dropPct))
+  // the load closest to (or furthest past) what its own rail allows
+  const worst = (report.power?.loads ?? [])
+    .filter((l) => l.connected)
+    .map((l) => ({ ref: l.ref, drop: l.dropPct, limit: dropLimit(report, l.net) }))
+    .sort((a, b) => b.drop / b.limit - a.drop / a.limit)[0]
   const th = report.thermal
   const tightest = th?.parts.find((p) => p.powerW > 0)
 
@@ -120,7 +133,7 @@ function ReportView({ run, report }: { run: Run; report: Report }) {
         ) : (
           <>
           <Stat label={t('stat.hotspot')} value={th ? `${th.maxC.toFixed(0)} °C` : '—'} hint={th ? t('stat.hotspotHint', { rise: (th.maxC - th.ambientC).toFixed(0), amb: th.ambientC }) : undefined} tone={th && th.maxC > 85 ? 'bad' : th && th.maxC > 65 ? 'warn' : 'good'} />
-          <Stat label={t('stat.drop')} value={`${worstDrop.toFixed(2)} %`} hint={t('stat.dropHint', { n: report.power?.loads.length ?? 0 })} tone={worstDrop > 5 ? 'bad' : worstDrop > 3 ? 'warn' : 'good'} />
+          <Stat label={t('stat.drop')} value={worst ? `${worst.drop.toFixed(2)} %` : '—'} hint={worst ? t('stat.dropAt', { ref: worst.ref, limit: worst.limit, n: report.power?.loads.length ?? 0 }) : t('stat.dropHint', { n: 0 })} tone={worst ? dropTone(worst.drop, worst.limit) : 'good'} />
           <Stat label={t('stat.margin')} value={tightest ? `${tightest.marginC.toFixed(0)} °C` : '—'} hint={tightest ? t('stat.marginHint', { ref: tightest.ref, t: tightest.junctionC.toFixed(0) }) : t('stat.noDissipation')} tone={tightest && tightest.marginC < 0 ? 'bad' : tightest && tightest.marginC < 15 ? 'warn' : 'good'} />
           </>
         )}
@@ -291,10 +304,10 @@ function PowerTab({ report }: { report: Report }) {
               <tr key={l.ref + l.net}>
                 <td className="py-1.5 font-medium">{l.ref}{l.assumed && <span className="ml-1 text-[10px] text-amber-600">{t('power.assumed')}</span>}</td>
                 <td className="font-mono text-xs">{l.net}</td>
-                <td className="text-right">{(l.currentA * 1000).toFixed(0)} mA</td>
+                <td className="text-right">{milliamps(l.currentA)}</td>
                 <td className="text-right">{l.connected ? `${l.effectiveV.toFixed(3)} V` : <span className="text-rose-600">{t('power.open')}</span>}</td>
                 <td className="text-right">{(l.returnV * 1000).toFixed(1)} mV</td>
-                <td className={cx('text-right font-semibold', l.dropPct > 5 ? 'text-rose-600' : l.dropPct > 3 ? 'text-amber-600' : 'text-emerald-600')}>{l.dropPct.toFixed(2)} %</td>
+                <td className={cx('text-right font-semibold', { bad: 'text-rose-600', warn: 'text-amber-600', good: 'text-emerald-600' }[dropTone(l.dropPct, dropLimit(report, l.net))])}>{l.dropPct.toFixed(2)} %</td>
               </tr>
             ))}
           </tbody>
@@ -316,6 +329,7 @@ function PowerTab({ report }: { report: Report }) {
           </tbody>
         </table>
       </Card>
+      {report.params && report.params.length > 0 && <ParamsCard params={report.params} />}
       <Card title={t('power.bottlenecks')}>
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">{t('power.col.net')}</th><th>{t('power.col.element')}</th><th className="text-right">{t('power.col.width')}</th><th className="text-right">{t('power.col.current')}</th><th className="text-right">{t('power.col.density')}</th><th className="text-right">{t('power.col.rise')}</th><th className="text-right">{t('power.col.limit')}</th></tr></thead>
@@ -335,6 +349,48 @@ function PowerTab({ report }: { report: Report }) {
         </table>
       </Card>
     </div>
+  )
+}
+
+const milliamps = (a: number) => `${(a * 1000).toFixed(a > 0 && a < 0.01 ? 1 : 0)} mA`
+
+function paramValue(p: Param): string {
+  switch (p.kind) {
+    case 'current': return milliamps(p.value)
+    case 'rated': return `${p.value.toFixed(2)} A`
+    case 'efficiency': return `${(p.value * 100).toFixed(1)} %`
+    case 'ron': return `${(p.value * 1000).toFixed(0)} mΩ`
+    case 'vf': return `${p.value.toFixed(2)} V`
+    case 'tjmax': return `${p.value.toFixed(0)} °C`
+    case 'theta': return `${p.value.toFixed(0)} °C/W`
+  }
+}
+
+const sourceStyle = { datasheet: 'bg-emerald-50 text-emerald-700', user: 'bg-sky-50 text-sky-700', similar: 'bg-amber-50 text-amber-700', kicad: 'bg-sky-50 text-sky-700', assumed: 'bg-amber-50 text-amber-700' }
+
+// ParamsCard shows which part figures are from a datasheet and which are still guesses.
+function ParamsCard({ params }: { params: Param[] }) {
+  const t = useT()
+  return (
+    <Card title={t('params.title')}>
+      <p className="mb-2 text-xs text-slate-500">{t('params.hint')}</p>
+      <table className="w-full text-sm">
+        <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">{t('power.col.part')}</th><th>{t('params.col.what')}</th><th className="text-right">{t('params.col.value')}</th><th className="pl-4">{t('params.col.source')}</th></tr></thead>
+        <tbody className="divide-y divide-slate-100 tabular-nums">
+          {params.map((p) => (
+            <tr key={p.ref + p.kind}>
+              <td className="py-1.5 font-medium">{p.ref}</td>
+              <td className="text-xs text-slate-600">{t(`params.${p.kind}`)}</td>
+              <td className="text-right">{paramValue(p)}</td>
+              <td className="pl-4 text-xs">
+                <span className={cx('mr-2 rounded px-1.5 py-0.5', sourceStyle[p.source])}>{t(`params.src.${p.source}`)}</span>
+                {p.url && <a className="text-indigo-600 hover:underline" href={p.url} target="_blank" rel="noreferrer" onClick={(e) => { if (isDesktop) { e.preventDefault(); openInBrowser(p.url!) } }}>{p.part}</a>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
   )
 }
 

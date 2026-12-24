@@ -30,6 +30,34 @@ Current is followed upstream: a 3V3 LDO loads the 5 V buck that feeds it, and th
 or series diode and the connector in front of it. A switching regulator feeds its rail through its inductor.
 Every inference is shown to the user so they can replace it with real values.
 
+A module that plugs into female headers (its footprint says so, or uses pin-socket 3D models) is not treated as soldered:
+its heat reaches the board only through the pins and the air gap. The contact resistance is a guess, so measure the
+module's temperature on the real board.
+
+Part figures (diode drop, on-resistance, converter efficiency, ratings) come from the manufacturer's datasheet for parts
+listed in `backend/internal/analysis/parts.json`, when both the value and the footprint match. The run's power tab lists
+every figure used with its source: datasheet, similar part, KiCad library, assumed or entered by you.
+
+If KiCad is installed on the machine that runs the analysis, its symbol libraries are a second source, read once at the
+first simulation. They hold no tables, only a one-line description and a datasheet link, so Probatio takes the rated
+current of regulators and rectifiers from them, and links the datasheet of parts whose figures are assumed. `parts.json`
+always comes first. Set `KICAD_SYMBOL_DIR` if the libraries are in an unusual place.
+
+To add or change a part, edit `parts.json` and rebuild (`make desktop`, or restart/rebuild the server). The file is built
+into the program. `make check-parts` checks it, and `make desktop` runs that first. Fields, in V, A, Ω and °C:
+
+| Field | Meaning |
+|---|---|
+| `part`, `maker`, `url` | name shown in the report and the datasheet link (required) |
+| `match` | regular expression for one whole word of the part's value on the PCB (required) |
+| `package` | regular expression found in the footprint name; leave out for any |
+| `vf` | diode: maximum forward voltage `v` at current `a` |
+| `ron` | MOSFET: maximum on-resistance `ohm` at gate drive `vgs`; for a fuse one entry with `vgs` 0 |
+| `efficiency` | converter: `ratedA`, and per input voltage `vin` ten values `pct` for 10…100 % load |
+| `maxA`, `maxTjC`, `thetaJB`, `loadA` | rated current, junction limit, °C/W to the board, supply current |
+| `similar` | `true` if the PCB names only a type (a fuse rating), not a manufacturer's part |
+| `note` | test conditions and datasheet revision |
+
 ## Altium Designer, EasyEDA and fab-only checks
 
 | Input | Slim image | KiCad image |
@@ -83,6 +111,7 @@ printf 'PROBATIO_TARGET=kicad\nPROBATIO_PLATFORM=linux/amd64\n' > .env
 | `LOG_FORMAT` | `json` in Docker | `text` or `json` |
 | `QEMU_XTENSA` | auto-detected | Espressif QEMU that runs uploaded firmware |
 | `KICAD_CLI`, `KICAD_3DMODEL_DIR` | auto-detected | realistic 3D |
+| `KICAD_SYMBOL_DIR` | auto-detected | rated currents and datasheet links from KiCad's symbols |
 
 Backup while running (consistent snapshot through `VACUUM INTO`):
 ```bash

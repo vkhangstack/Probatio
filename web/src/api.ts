@@ -117,6 +117,9 @@ export interface FirmwareResult {
 export interface GPIOPin { gpio: number; pin: string; net?: string; drives?: string; inputOnly?: boolean; reserved?: 'flash' | 'console' }
 export interface GPIOMap { source: string; pins: GPIOPin[] }
 
+/** A part figure the simulation used and where it came from. */
+export interface Param { ref: string; kind: 'current' | 'rated' | 'efficiency' | 'ron' | 'vf' | 'tjmax' | 'theta'; value: number; source: 'datasheet' | 'similar' | 'kicad' | 'assumed' | 'user'; part?: string; url?: string }
+
 export interface Report {
   generatedAt: string
   mode?: 'full' | 'fab-only'
@@ -145,6 +148,7 @@ export interface Report {
   }
   firmware?: FirmwareResult
   gpio?: GPIOMap
+  params?: Param[]
   notes: string[]
   noteMsgs?: Msg[]
 }

@@ -1,6 +1,6 @@
 VERSION ?= $(shell date +%Y.%m.%d)
 
-.PHONY: desktop build-desktop dev-desktop test-desktop dev-api dev-web build test sqlc cli docker docker-kicad docker-firmware up up-kicad fw-test fw-build fw-flash bench
+.PHONY: check-parts desktop build-desktop dev-desktop test-desktop dev-api dev-web build test sqlc cli docker docker-kicad docker-firmware up up-kicad fw-test fw-build fw-flash bench
 
 dev-api:       ## API + workers on :8080, SQLite in backend/data/
 	cd backend && go run ./cmd/server
@@ -41,7 +41,10 @@ WAILS := cd desktop && PATH="$(CURDIR)/$(dir $(WAILS_BIN)):$$PATH" wails3
 $(WAILS_BIN):
 	GOBIN="$(CURDIR)/$(dir $@)" go install github.com/wailsapp/wails/v3/cmd/wails3@$(WAILS_VERSION)
 
-desktop: $(WAILS_BIN) ## desktop app with its backend binary, in desktop/bin (Probatio.app on macOS)
+check-parts:   ## check the part library backend/internal/analysis/parts.json
+	cd backend && go test ./internal/analysis -run TestPartsFile
+
+desktop: check-parts $(WAILS_BIN) ## desktop app with its backend binary, in desktop/bin (Probatio.app on macOS)
 	$(WAILS) package
 
 build-desktop: desktop

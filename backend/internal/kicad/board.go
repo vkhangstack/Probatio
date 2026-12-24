@@ -37,7 +37,11 @@ type Footprint struct {
 	ExcludeBOM bool
 	DNP        bool
 	Pads       []*Pad
+	Notes      []string  // descr, tags and the text properties other than reference and value
+	Models     []string  // 3D model files
 	Courtyard  geom.Rect // absolute bbox of courtyard (or pads if none)
+	// CourtyardOutline is the drawn courtyard on the footprint's own side, absolute; empty if there is none.
+	CourtyardOutline []geom.Seg
 }
 
 type Pad struct {
@@ -312,7 +316,13 @@ func parseFootprint(fn *Node, netName func(*Node) string, outline *[]geom.Seg) *
 			f.Ref = p.Str(2)
 		case "Value":
 			f.Value = p.Str(2)
+		default:
+			f.Notes = append(f.Notes, p.Str(2))
 		}
+	}
+	f.Notes = append(f.Notes, fn.Child("descr").Str(1), fn.Child("tags").Str(1))
+	for _, m := range fn.Children("model") {
+		f.Models = append(f.Models, m.Str(1))
 	}
 	for _, t := range fn.Children("fp_text") { // KiCad <= 7
 		switch t.Str(1) {
@@ -345,8 +355,12 @@ func parseFootprint(fn *Node, netName func(*Node) string, outline *[]geom.Seg) *
 		case "fp_line", "fp_rect", "fp_circle", "fp_arc", "fp_poly":
 			l := layerOf(k)
 			if l == "F.CrtYd" || l == "B.CrtYd" {
-				for _, s := range shapeSegs(k, f.At, f.Rot) {
+				segs := shapeSegs(k, f.At, f.Rot)
+				for _, s := range segs {
 					court = court.Add(s.A).Add(s.B)
+				}
+				if (l == "B.CrtYd") == back {
+					f.CourtyardOutline = append(f.CourtyardOutline, segs...)
 				}
 			}
 			if l == "Edge.Cuts" {
@@ -384,7 +398,6 @@ func parseFootprint(fn *Node, netName func(*Node) string, outline *[]geom.Seg) *
 				p.Layers = append(p.Layers, l)
 			}
 		}
-		_ = back
 		f.Pads = append(f.Pads, p)
 		if p.Kind != "np_thru_hole" {
 			court = court.Union(p.Bounds())

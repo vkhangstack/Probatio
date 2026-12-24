@@ -194,7 +194,7 @@ func (sc *Scenario) inferPassElements(b *kicad.Board, padsOnNet map[string][]*ki
 		if f == nil || f.DNP || !isSeriesPart(f) {
 			continue
 		}
-		in := passInput(b, f, r.Net)
+		in := passInput(b, f, r.Net, fed)
 		if in == "" {
 			continue
 		}
@@ -219,7 +219,7 @@ func (sc *Scenario) inferPassElements(b *kicad.Board, padsOnNet map[string][]*ki
 		g := Regulator{Ref: ref, InNet: in, OutNet: r.Net, Type: "switch"}
 		switch bom.Prefix(f.Ref) {
 		case "D":
-			g.DropV = 0.4 // Schottky
+			g.DropV = 0.4 // Schottky; applySpecs puts in the datasheet value
 			sc.assume("assumed.passdiode", Args{"ref": ref, "in": in, "out": r.Net, "v": fm(g.DropV, 1)})
 		case "R":
 			g.RonOhm = bom.ParseValue("R", f.Value).Base
@@ -239,7 +239,8 @@ func (sc *Scenario) inferPassElements(b *kicad.Board, padsOnNet map[string][]*ki
 }
 
 // passInput finds the net on the supply side of a series part whose output is net.
-func passInput(b *kicad.Board, f *kicad.Footprint, net string) string {
+// fed are the nets a regulator supplies.
+func passInput(b *kicad.Board, f *kicad.Footprint, net string, fed map[string]bool) string {
 	best, bestRank := "", 0
 	for _, p := range f.Pads {
 		n := p.Net
@@ -247,6 +248,9 @@ func passInput(b *kicad.Board, f *kicad.Footprint, net string) string {
 			continue
 		}
 		rank := 0
+		if fed[n] && IsPowerNet(n) {
+			rank = 2
+		}
 		for _, g := range b.Footprints {
 			if g == f || len(padsOf(b, g.Ref, n)) == 0 {
 				continue

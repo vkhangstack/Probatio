@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"math"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,16 @@ const (
 	kFR4z  = 0.3   // through-plane
 )
 
+// A module plugged into female headers, seen from the board. Its heat reaches the board through the pins
+// and the air gap; the rest leaves from its own top side.
+const (
+	// One 0.64 mm brass pin over ~11 mm conducts ~4 mW/K. The spring contact is in series: by
+	// Wiedemann-Franz a 10 mΩ contact alone is ~0.8 mW/K. 1.5 lies between a poor and an ideal contact;
+	// over that range the board below changes by a few °C, the module by tens.
+	socketPinWK = 1.5e-3
+	socketGapH  = 8.0 // W/m²K across ~8.5 mm: still air (~3) + radiation (~5)
+)
+
 // HeatSource is a dissipating part.
 type HeatSource struct {
 	Ref      string  `json:"ref"`
@@ -30,7 +41,9 @@ type HeatSource struct {
 	ThetaJB  float64 `json:"thetaJB"`
 	MaxTempC float64 `json:"maxTempC"`
 	Assumed  bool    `json:"assumed,omitempty"`
+	Socketed bool    `json:"socketed,omitempty"` // plugged into headers, not soldered to the board
 	rect     geom.Rect
+	pins     []geom.Pt // of a socketed module
 }
 
 // PartTemp is the predicted temperature of one part.
@@ -43,6 +56,8 @@ type PartTemp struct {
 	MarginC   float64 `json:"marginC"`
 	X         float64 `json:"x"`
 	Y         float64 `json:"y"`
+	Socketed  bool    `json:"socketed,omitempty"` // junctionC starts from the module's own temperature
+	Assumed   bool    `json:"-"`
 	Basis     string  `json:"basis"`
 	BasisMsg  *Msg    `json:"basisMsg,omitempty"`
 }
@@ -125,9 +140,9 @@ func defaultThermal(f *kicad.Footprint) (float64, float64) {
 		if strings.Contains(lib, "LED") {
 			maxT = 85
 		}
-	case "U", "IC", "Q":
+	case "U", "IC", "Q", "A", "MOD":
 		maxT = 125
-		if strings.Contains(strings.ToUpper(f.Value), "ESP32") {
+		if isMCUBoard(f) {
 			maxT = 105
 		} else if c, ok := stm32sim.FindChip(f.Value); ok && !strings.HasSuffix(c.Name, "7") && !strings.HasSuffix(c.Name, "3") {
 			maxT = 105 // junction limit of temperature grade 6; grades 7 and 3 allow at least 125
@@ -139,7 +154,7 @@ func defaultThermal(f *kicad.Footprint) (float64, float64) {
 	}
 	theta := 40.0
 	switch {
-	case strings.Contains(lib, "TO-263") || strings.Contains(lib, "TO-252") || strings.Contains(lib, "DPAK") || strings.Contains(lib, "POWERPAD") || strings.Contains(lib, "EP") || strings.Contains(lib, "QFN") || strings.Contains(lib, "HTSSOP"):
+	case strings.Contains(lib, "TO-263") || strings.Contains(lib, "TO-252") || strings.Contains(lib, "DPAK") || strings.Contains(lib, "POWERPAD") || epRe.MatchString(lib) || strings.Contains(lib, "QFN") || strings.Contains(lib, "HTSSOP"):
 		theta = 8
 	case strings.Contains(lib, "SOT-223"):
 		theta = 15
@@ -149,12 +164,38 @@ func defaultThermal(f *kicad.Footprint) (float64, float64) {
 		theta = 45
 	case strings.Contains(lib, "SOT-23") || strings.Contains(lib, "SOT-5") || strings.Contains(lib, "SC-70"):
 		theta = 80
-	case strings.Contains(lib, "ESP32") || strings.Contains(lib, "MODULE"):
+	case strings.Contains(lib, "ESP32") || strings.Contains(lib, "MODULE") || isMCUBoard(f):
 		theta = 12
 	case pfx == "R" || pfx == "C" || pfx == "L":
 		theta = 20
 	}
 	return theta, maxT
+}
+
+var socketRe = regexp.MustCompile(`(?i)plug(s|ged)\s+in|female\s+(pin\s+)?header|pin[\s_]?socket`)
+
+// notSocketRe matches text that says the opposite.
+var notSocketRe = regexp.MustCompile(`(?i)(\bnot|\bnever|n't)\s+(be\s+)?plug|\bno\s+(female\s+header|pin[\s_]?socket|socket)|without\s+(a\s+)?(female\s+header|pin[\s_]?socket|socket)|(?:^|[^t]\s)solder(ed)?\s+(directly|flat|down)|castellated`)
+
+// epRe matches KiCad's mark for an exposed thermal pad, as in "HTSSOP-16-1EP_…".
+var epRe = regexp.MustCompile(`(^|[-_\d])EP($|[-_\d])`)
+
+// isSocketed reports whether f is a module that plugs into female headers: its text says so, or its 3D
+// model is made of pin sockets.
+func isSocketed(f *kicad.Footprint) bool {
+	switch bom.Prefix(f.Ref) {
+	case "U", "A", "M", "MOD":
+	default:
+		return false
+	}
+	pins := 0
+	for _, p := range f.Pads {
+		if p.Kind == "thru_hole" {
+			pins++
+		}
+	}
+	notes := strings.Join(f.Notes, "\n")
+	return pins >= 4 && !notSocketRe.MatchString(notes) && socketRe.MatchString(f.Lib+"\n"+notes+"\n"+strings.Join(f.Models, "\n"))
 }
 
 type thermalGrid struct {
@@ -376,6 +417,7 @@ func SolveThermal(b *kicad.Board, sources []HeatSource, copperHeat []Element, am
 	for i, l := range g.layers {
 		li[l] = i
 	}
+	socketNode := map[int]int{} // source index → node of a plugged-in module
 	// Component heat: spread over the cells under its body on its side.
 	for i := range sources {
 		s := &sources[i]
@@ -400,10 +442,26 @@ func SolveThermal(b *kicad.Board, sources []HeatSource, copperHeat []Element, am
 				cells = []int{c}
 			}
 		}
+		res.TotalW += s.PowerW
+		if s.Socketed {
+			node := sys.AddNode()
+			socketNode[i] = node
+			area := r.Area() * 1e-6
+			sys.ToGround(node, h*area)
+			for _, c := range cells {
+				sys.Conductance(node, id(l, c), socketGapH*area/float64(len(cells)))
+			}
+			for _, p := range s.pins {
+				if c := g.idx(p); c >= 0 && g.inside[c] {
+					sys.Conductance(node, id(l, c), socketPinWK)
+				}
+			}
+			sys.Inject(node, s.PowerW)
+			continue
+		}
 		for _, c := range cells {
 			sys.Inject(id(l, c), s.PowerW/float64(len(cells)))
 		}
-		res.TotalW += s.PowerW
 	}
 	// Joule heating of copper conductors.
 	for _, e := range copperHeat {
@@ -459,7 +517,7 @@ func SolveThermal(b *kicad.Board, sources []HeatSource, copperHeat []Element, am
 		res.Maps = append(res.Maps, m)
 	}
 	// Part temperatures
-	for _, s := range sources {
+	for i, s := range sources {
 		l := 0
 		if s.Layer == "B.Cu" {
 			l = nL - 1
@@ -481,8 +539,11 @@ func SolveThermal(b *kicad.Board, sources []HeatSource, copperHeat []Element, am
 			tb = ambient + x[id(l, c)]
 		}
 		tj := tb + s.PowerW*s.ThetaJB
+		if node, ok := socketNode[i]; ok {
+			tj = ambient + x[node] + s.PowerW*s.ThetaJB
+		}
 		ctr := s.rect.Center()
-		res.Parts = append(res.Parts, PartTemp{Ref: s.Ref, PowerW: round(s.PowerW, 4), BoardC: round(tb, 2), JunctionC: round(tj, 2), MaxTempC: s.MaxTempC, MarginC: round(s.MaxTempC-tj, 2), X: ctr.X, Y: ctr.Y, Basis: s.Basis, BasisMsg: s.BasisMsg})
+		res.Parts = append(res.Parts, PartTemp{Ref: s.Ref, PowerW: round(s.PowerW, 4), BoardC: round(tb, 2), JunctionC: round(tj, 2), MaxTempC: s.MaxTempC, MarginC: round(s.MaxTempC-tj, 2), X: ctr.X, Y: ctr.Y, Socketed: s.Socketed, Assumed: s.Assumed, Basis: s.Basis, BasisMsg: s.BasisMsg})
 	}
 	sort.Slice(res.Parts, func(i, j int) bool { return res.Parts[i].MarginC < res.Parts[j].MarginC })
 	res.Sources = sources

@@ -11,18 +11,24 @@ function num(v: string): number {
   return Number.isFinite(n) ? n : 0
 }
 
+function editable(s: Scenario): Scenario {
+  return {
+    ...s,
+    rails: (s.rails ?? []).map((r) => ({ ...r, assumed: false })),
+    loads: (s.loads ?? []).map((l) => ({ ...l, assumed: false })),
+    regulators: s.regulators ?? [],
+    parts: s.parts ?? [],
+  }
+}
+
+const isDiode = (g: Regulator) => g.type === 'switch' && g.dropV !== undefined
+
 // ScenarioEditor lets the user describe how the board is actually used.
 export default function ScenarioEditor({ revisionId, initial, onRun }: { revisionId: number; initial: Scenario; onRun: (runId: number) => void }) {
   const t = useT()
   const meta = useQuery({ queryKey: ['scenario', revisionId], queryFn: () => api.suggestScenario(revisionId) })
   const profiles = useQuery({ queryKey: ['fab'], queryFn: api.fabProfiles })
-  const [sc, setSc] = useState<Scenario>(() => ({
-    ...initial,
-    rails: (initial.rails ?? []).map((r) => ({ ...r, assumed: false })),
-    loads: (initial.loads ?? []).map((l) => ({ ...l, assumed: false })),
-    regulators: initial.regulators ?? [],
-    parts: initial.parts ?? [],
-  }))
+  const [sc, setSc] = useState<Scenario>(() => editable(initial))
   const run = useMutation({ mutationFn: () => api.createRun(revisionId, { ...sc, assumed: undefined, assumedMsgs: undefined }), onSuccess: (r) => onRun(r.id) })
 
   const nets = meta.data?.nets ?? []
@@ -86,9 +92,9 @@ export default function ScenarioEditor({ revisionId, initial, onRun }: { revisio
               type="number"
               step="0.01"
               className={small}
-              placeholder={g.type === 'switch' ? t('sc.ph.ron') : g.type === 'switching' ? t('sc.ph.eff') : t('sc.ph.iq')}
-              value={(g.type === 'switch' ? g.ronOhm : g.type === 'switching' ? g.efficiency : g.quiescentA) ?? ''}
-              onChange={(e) => set('regulators', upd<Regulator>(sc.regulators, i, g.type === 'switch' ? { ronOhm: num(e.target.value) } : g.type === 'switching' ? { efficiency: num(e.target.value) } : { quiescentA: num(e.target.value) }))}
+              placeholder={isDiode(g) ? t('sc.ph.vf') : g.type === 'switch' ? t('sc.ph.ron') : g.type === 'switching' ? t('sc.ph.eff') : t('sc.ph.iq')}
+              value={(isDiode(g) ? g.dropV : g.type === 'switch' ? g.ronOhm : g.type === 'switching' ? g.efficiency : g.quiescentA) ?? ''}
+              onChange={(e) => set('regulators', upd<Regulator>(sc.regulators, i, isDiode(g) ? { dropV: num(e.target.value) } : g.type === 'switch' ? { ronOhm: num(e.target.value) } : g.type === 'switching' ? { efficiency: num(e.target.value) } : { quiescentA: num(e.target.value) }))}
             />
           </Row>
         ))}
@@ -110,6 +116,7 @@ export default function ScenarioEditor({ revisionId, initial, onRun }: { revisio
       <ErrorBox error={run.error} />
       <div className="flex items-center gap-3">
         <Button onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? t('sc.queuing') : t('sc.run')}</Button>
+        <Button variant="secondary" type="button" disabled={!meta.data} onClick={() => meta.data && setSc(editable(meta.data.scenario))}>{t('sc.reguess')}</Button>
         <span className="text-xs text-slate-500">{t('sc.runNote')}</span>
       </div>
     </div>
