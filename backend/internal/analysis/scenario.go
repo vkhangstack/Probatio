@@ -341,6 +341,20 @@ func AutoComplete(sc Scenario, b *kicad.Board) Scenario {
 			sc.assume("assumed.rail", Args{"net": s.v3Net, "v": "3.3", "src": s.f.Ref})
 		}
 	}
+	// Converter outputs whose net name does not give the voltage: the feedback divider does.
+	if inferRegs {
+		for _, r := range sc.Regulators {
+			if _, named := NetVoltage(r.OutNet); named || have[r.OutNet] {
+				continue
+			}
+			if v, ok := outputVoltage(b, r); ok {
+				v = round(v, 2)
+				sc.Rails = append(sc.Rails, Rail{Net: r.OutNet, Voltage: v, Source: []string{r.Ref}, MaxDropPct: 5, Assumed: true})
+				have[r.OutNet] = true
+				sc.assume("assumed.rail", Args{"net": r.OutNet, "v": fm(v, 2), "src": r.Ref})
+			}
+		}
+	}
 	// Supply rails
 	for _, n := range b.Nets {
 		if have[n] || !IsPowerNet(n) || len(padsOnNet[n]) < 2 || strings.HasPrefix(n, "unconnected-") {
@@ -657,7 +671,7 @@ func mainInputConnector(b *kicad.Board, padsOnNet map[string][]*kicad.Pad) *kica
 func inferRegulators(b *kicad.Board, gnd string) []Regulator {
 	var out []Regulator
 	for _, f := range b.Footprints {
-		if f.DNP || bom.Prefix(f.Ref) != "U" && bom.Prefix(f.Ref) != "PS" && bom.Prefix(f.Ref) != "VR" || !isRegulator(f) {
+		if f.DNP || !isConverterRef(f.Ref) || !isRegulator(f) {
 			continue
 		}
 		nets := map[string]bool{}
@@ -682,10 +696,13 @@ func inferRegulators(b *kicad.Board, gnd string) []Regulator {
 				out2, outV = n, v
 			}
 		}
-		if in == "" || out2 == "" {
-			continue
-		}
 		typ := regulatorType(f)
+		if in != "" && out2 == "" && typ == "switching" {
+			_, out2 = buckOutput(b, f, in)
+		}
+		if in == "" || out2 == "" {
+			continue // coverageFindings reports it
+		}
 		out = append(out, Regulator{Ref: f.Ref, InNet: in, OutNet: out2, ReturnNet: gnd, Type: typ, Efficiency: map[bool]float64{true: 0.85, false: 0}[typ == "switching"]})
 	}
 	return out

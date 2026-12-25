@@ -218,6 +218,8 @@ func Run(in Input) (*Report, error) {
 		rep.Findings = append(rep.Findings, newFinding("power.none", "power.none", "power", SevWarning, nil))
 	}
 	rep.Findings = append(rep.Findings, pfs...)
+	rep.Findings = append(rep.Findings, coverageFindings(board, sc)...)
+	rep.Findings = append(rep.Findings, droppedLoads(board, in.Scenario, sc)...)
 	rep.Thermal = th
 	rep.Params = paramsUsed(board, sc, th)
 	rep.Findings = append(rep.Findings, thermalFindings(th, sc)...)
@@ -636,6 +638,7 @@ func heatSources(b *kicad.Board, full Scenario, h heatLoads, pr *PowerResult) []
 		effV[l.Ref] = l.EffectiveV
 	}
 	tree, rmsTree := newSupplyTree(sc), newSupplyTree(h.rms)
+	catch, catchShare := catchLosses(b, sc)
 	var out []HeatSource
 	for _, f := range b.Footprints {
 		if f.DNP {
@@ -683,7 +686,7 @@ func heatSources(b *kicad.Board, full Scenario, h heatLoads, pr *PowerResult) []
 				}
 			} else if rg.Type == "switching" {
 				eff := efficiency(rg)
-				s.PowerW = vout * iout * (1/eff - 1)
+				s.PowerW = math.Max(0, vout*iout*(1/eff-1)-catchShare[f.Ref])
 				s.setBasis("basis.switching", Args{"eff": fm(eff*100, 0)})
 			} else {
 				s.PowerW = (vin-vout)*iout + vin*rg.QuiescentA
@@ -694,6 +697,11 @@ func heatSources(b *kicad.Board, full Scenario, h heatLoads, pr *PowerResult) []
 					s.setBasis("basis.board", Args{"vin": fm(vin, 1), "vout": fm(vout, 1), "ma": milli(l.CurrentA), "ext": milli(iout)})
 				}
 			}
+			handled = true
+		}
+		if c, ok := catch[f.Ref]; ok && !handled {
+			s.PowerW = c.powerW
+			s.setBasis("basis.catch", Args{"a": fm(c.amps, 2), "v": fm(c.vf, 2), "off": fm(c.offPct, 0)})
 			handled = true
 		}
 		if !handled && bom.Prefix(f.Ref) == "Q" && hasGround(f) {

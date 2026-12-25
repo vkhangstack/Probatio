@@ -1601,11 +1601,35 @@
       "note": "Rated output current. thetaJB from the thermal table."
     },
     {
+      "part": "XL4015",
+      "maker": "XLSEMI",
+      "url": "https://ge.voron.ua/files/pdf/XLSEMI/xl4015.pdf",
+      "match": "XL4015(E1)?",
+      "package": "TO-263",
+      "vref": 1.25,
+      "maxA": 5,
+      "maxTjC": 125,
+      "note": "Rev 1.5. Rated output current, typical feedback voltage. No junction-to-case figure is given."
+    },
+    {
+      "part": "SUD50P04-08",
+      "maker": "Vishay",
+      "url": "https://www.vishay.com/docs/65594/sud50p04-08.pdf",
+      "match": "SUD50P04-08(-GE3)?",
+      "package": "TO-252",
+      "ron": [{ "vgs": 4.5, "ohm": 0.0117 }, { "vgs": 10, "ohm": 0.0081 }],
+      "maxA": 50,
+      "maxTjC": 150,
+      "thetaJB": 1.7,
+      "note": "P-channel: vgs is |VGS|. Maximum RDS(on) at 25 °C. thetaJB is junction-to-case (drain), as listed."
+    },
+    {
       "part": "LM2596",
       "maker": "Texas Instruments",
       "url": "https://www.ti.com/lit/ds/symlink/lm2596.pdf",
       "match": "LM2596(S|T|SX|R|DS)?(-.*)?",
       "package": "TO-263|TO-220",
+      "vref": 1.23,
       "maxA": 3,
       "maxTjC": 125,
       "note": "Rated output current."

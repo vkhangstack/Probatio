@@ -39,6 +39,7 @@ type PartSpec struct {
 		Ohm float64 `json:"ohm"`
 	} `json:"ron"`
 	Eff     *effCurve `json:"efficiency"`
+	VRef    float64   `json:"vref"` // converter: typical feedback voltage
 	MaxA    float64   `json:"maxA"` // rated current
 	MaxTjC  float64   `json:"maxTjC"`
 	ThetaJB float64   `json:"thetaJB"` // junction to board, or to lead where only that is given
@@ -127,7 +128,7 @@ func (s *PartSpec) check() (err error) {
 	if s.pkg, err = regexp.Compile(`(?i)` + s.Package); err != nil {
 		return fmt.Errorf("package: %w", err)
 	}
-	if s.MaxA < 0 || s.MaxTjC < 0 || s.ThetaJB < 0 || s.LoadA < 0 {
+	if s.MaxA < 0 || s.MaxTjC < 0 || s.ThetaJB < 0 || s.LoadA < 0 || s.VRef < 0 {
 		return errors.New("figures cannot be negative")
 	}
 	for i, p := range s.VF {

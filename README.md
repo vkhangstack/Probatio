@@ -30,6 +30,13 @@ Current is followed upstream: a 3V3 LDO loads the 5 V buck that feeds it, and th
 or series diode and the connector in front of it. A switching regulator feeds its rail through its inductor.
 Every inference is shown to the user so they can replace it with real values.
 
+A buck converter's output is traced through its inductor, so the net name does not matter, and its voltage comes from the
+feedback resistors when the part's reference voltage is in the library.
+
+**"Pass" means simulated, not just "nothing found".** The verdict is at most *review* while a regulator could not be traced, an
+output voltage is unknown, or a connector takes power from a rail and nobody has entered its current. Enter each
+connector's highest continuous current in the scenario, or 0 if it draws nothing.
+
 A module that plugs into female headers (its footprint says so, or uses pin-socket 3D models) is not treated as soldered:
 its heat reaches the board only through the pins and the air gap. The contact resistance is a guess, so measure the
 module's temperature on the real board.
@@ -54,6 +61,7 @@ into the program. `make check-parts` checks it, and `make desktop` runs that fir
 | `vf` | diode: maximum forward voltage `v` at current `a` |
 | `ron` | MOSFET: maximum on-resistance `ohm` at gate drive `vgs`; for a fuse one entry with `vgs` 0 |
 | `efficiency` | converter: `ratedA`, and per input voltage `vin` ten values `pct` for 10…100 % load |
+| `vref` | converter: typical feedback voltage, used with the feedback resistors to find the output voltage |
 | `maxA`, `maxTjC`, `thetaJB`, `loadA` | rated current, junction limit, °C/W to the board, supply current |
 | `similar` | `true` if the PCB names only a type (a fuse rating), not a manufacturer's part |
 | `note` | test conditions and datasheet revision |
