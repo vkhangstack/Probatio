@@ -191,9 +191,10 @@ func TestDefaultLoads(t *testing.T) {
 		{"U3", "PCF8574T", "Package_SO:SOIC-16", 0.005},
 		{"U3", "DS3231M", "Package_SO:SOIC-16", 0.005},
 		{"U3", "AT24C256", "Package_SO:SOIC-8", 0.005},
-		{"U3", "LM358", "Package_SO:SOIC-8", 0.005},
+		{"U3", "LM358", "Package_SO:SOIC-8", 0.002}, // datasheet
+		{"U3", "LM358B", "Package_SO:SOIC-8", 0.005},
 		{"U3", "74HC595", "Package_SO:SOIC-16", 0.005},
-		{"U3", "BME280", "x:y", 0.005},
+		{"U3", "BME280", "x:y", 0.000714},                    // datasheet
 		{"U3", "BTS7960B", "Package_TO_SOT_SMD:TO-263-7", 2}, // "7960" is not a 79xx regulator
 		{"U3", "DRV8833", "Package_SO:HTSSOP-16", 2},
 		{"U3", "SOMETHING", "x:y", 0.05},
@@ -211,7 +212,7 @@ func TestDefaultLoads(t *testing.T) {
 func TestRegulatorNames(t *testing.T) {
 	for v, want := range map[string]bool{
 		"AMS1117-3.3": true, "LM7805": true, "L7805CV": true, "78L05": true, "L78M12": true, "LM7912": true, "K7805-1000R3": true, "R-78E5.0-1.0": true,
-		"AP2112K-3.3": true, "ME6211C33": true, "MP1584EN": true, "LM2596S-5.0": true, "LD1117S33": true, "TPS54331": true, "MINI360": true,
+		"AP2112K-3.3": true, "ME6211C33": true, "MP1584EN": true, "LM2596S-5.0": true, "LD1117S33": true, "TPS54331": true, "MINI360": true, "LMR33630ADDA": true, "AP62200WU": true, "LM1085-3.3": true, "LM2937IMP-5.0": true, "MCP1825S": true, "LM2575S-5.0": true,
 		"BTS7960B": false, "ADS1115": false, "MAX7219": false, "74HC595": false, "ESP32-S3": false, "TP4056": false, "ATMEGA328P": false, "CD4078": false,
 	} {
 		if got := isRegulator(&kicad.Footprint{Ref: "U1", Value: v}); got != want {

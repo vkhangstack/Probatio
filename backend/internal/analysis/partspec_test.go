@@ -13,9 +13,9 @@ func TestSpecMatching(t *testing.T) {
 		{"AO3400A", "Package_TO_SOT_SMD:SOT-23", "AO3400A"},
 		{"ao3400a", "Package_TO_SOT_SMD:SOT-23", "AO3400A"},
 		{"AO3400A N-MOSFET", "Package_TO_SOT_SMD:SOT-23", "AO3400A"},
-		{"AO3400", "Package_TO_SOT_SMD:SOT-23", ""}, // another part
+		{"AO3400", "Package_TO_SOT_SMD:SOT-23", "AO3400"}, // another part
 		{"AO3401A", "Package_TO_SOT_SMD:SOT-23", "AO3401A"},
-		{"AO3401", "Package_TO_SOT_SMD:SOT-23", ""},
+		{"AO3401", "Package_TO_SOT_SMD:SOT-23", "AO3401"},
 		{"AO3400A", "Package_SO:SOIC-8", ""}, // not its package
 		{"AO4407A", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "AO4407A"},
 		{"B5819W", "Diode_SMD:D_SOD-123", "B5819W"},
@@ -72,7 +72,7 @@ func TestLibraryNames(t *testing.T) {
 		{"AO3401A", sot23, "AO3401A"}, {"AO3407A", sot23, "AO3407A"}, {"AO3401A", sot235, ""},
 		{"SI2302CDS-T1-GE3", sot23, "SI2302CDS"}, {"SI2302", sot23, ""}, {"SI2307CDS", sot23, "SI2307CDS"},
 		{"IRLML6402TRPBF", sot23, "IRLML6402"}, {"IRLML6344", sot23, "IRLML6344"}, {"2N7002", sot23, "2N7002"},
-		{"2N7002K", sot23, ""}, {"BSS138", sot23, "BSS138"}, {"DMG2305UX-7", sot23, "DMG2305UX"},
+		{"2N7002K", sot23, "2N7002K"}, {"2N7002E", sot23, ""}, {"BSS138", sot23, "BSS138"}, {"DMG2305UX-7", sot23, "DMG2305UX"},
 		{"AO4435", soic, "AO4435"}, {"SI4435DDY-T1-GE3", soic, "SI4435DDY"}, {"FDS4435BZ", soic, "FDS4435BZ"},
 		{"AOD4184A", dpak, "AOD4184A"}, {"AOD4184A", "Package_TO_SOT_SMD:TO-263-2", ""},
 		{"IRLZ44N", to220, "IRLZ44N"}, {"IRF3205PBF", to220, "IRF3205"}, {"IRF9540N", to220, "IRF9540N"}, {"IRLZ44", to220, ""},
@@ -93,6 +93,15 @@ func TestLibraryNames(t *testing.T) {
 		{"AP63203WU", "Package_TO_SOT_SMD:TSOT-23-6", "AP63200/1/3/5"}, {"TPS62162DSG", "Package_SON:WSON-8-1EP_2x2mm_P0.5mm_EP0.9x1.6mm", "TPS62160/1/2/3 (WSON)"},
 		{"INA219AIDCN", "Package_TO_SOT_SMD:SOT-23-8", "INA219"}, {"INA226AIDGSR", "Package_SO:VSSOP-10_3x3mm_P0.5mm", "INA226"},
 		{"ADS1015IDGS", "Package_SO:TSSOP-10_3x3mm_P0.5mm", "ADS1013/4/5"}, {"LM393", soic, "LM393/LM293/LM2903"},
+		{"BSS84", sot23, "BSS84"}, {"IRLML6401TRPBF", sot23, "IRLML6401"}, {"IRF540N", to220, "IRF540N"}, {"IRF540", to220, "IRF540"}, {"IRFZ44NPBF", to220, "IRFZ44N"},
+		{"IRLR7843", dpak, "IRLR7843"}, {"B240A-13-F", sma, "B220A/B230A/B240A"}, {"B240", smb, "B220/B230/B240"}, {"B340A", sma, "B320A/B330A/B340A"}, {"B340", smc, "B320/B330/B340"},
+		{"MBR0520LT1G", sod, "MBR0520L"}, {"1N5408", do201, "1N5400…1N5408"}, {"UF4007", do41, "UF4005…UF4007"}, {"1N4148", "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal", "1N4148"},
+		{"L7805CV", to220, "L78 (TO-220)"}, {"L7805CDT-TR", dpak, "L78 (TO-252)"}, {"L7805", to220, "L78 (TO-220)"}, {"L78M05CDT", dpak, "L78M (TO-252)"}, {"LM7805", to220, "LM7805/LM7812/LM7815 (TO-220)"},
+		{"MC7805CT", to220, "MC7800"}, {"LD1117S33TR", sot223, "LD1117 (SOT-223)"}, {"LD1117-3.3", sot223, "LD1117 (SOT-223)"}, {"LDL1117S33R", sot223, "LDL1117"}, {"AP2204K-3.3", sot235, "AP2204"},
+		{"AP7333-33SAG-7", sot23, "AP7333"}, {"MIC5219-3.3YM5", sot235, "MIC5219 (SOT-23-5)"}, {"MCP1825S-3302E/DB", sot223, "MCP1825S/MCP1825 (SOT-223)"},
+		{"TPS54360DDA", soicEP, "TPS54360"}, {"TPS5450DDAR", soicEP, "TPS5450"}, {"TPS54302DDCR", "Package_TO_SOT_SMD:SOT-23-6", "TPS54302"}, {"LMR33630ADDAR", soicEP, "LMR33630 (SO-8)"},
+		{"AP62200WU-7", "Package_TO_SOT_SMD:TSOT-23-6", "AP62200/AP62201 (TSOT-26)"}, {"AP62200TWU-7", "Package_TO_SOT_SMD:TSOT-23-6", "AP62200T (TSOT-26)"}, {"LM2575S-5.0", to263, "LM2575-N"},
+		{"NE555DR", soic, "NE555"}, {"LM358DR", soic, "LM358"}, {"MCP23017-E", soic, "MCP23017/MCP23S17"}, {"BME280", "Package_LGA:Bosch_LGA-8_2.5x2.5mm", "BME280"}, {"24LC256-I", soic, "24LC256"},
 		{"T2A", fuse, "FST 5x20 T 2 A (0034.3120)"}, {"T500mA 250V", fuse, "FST 5x20 T 0.5 A (0034.3114)"}, {"T6,3A", fuse, "FST 5x20 T 6.3 A (0034.3125)"},
 		{"T10A", fuse, "FST 5x20 T 10 A (0034.3127)"}, {"F2A", fuse, ""}, {"T7A", fuse, ""},
 	} {

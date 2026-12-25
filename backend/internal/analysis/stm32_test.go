@@ -105,6 +105,9 @@ func runSTM32(t *testing.T, pcb, file string, amps float64) *Report {
 	return rep
 }
 
+// q1Ron is the AO3400's datasheet limit at the 3.3 V gate drive of an MCU pin.
+const q1Ron = 0.052
+
 func q1Watts(rep *Report) float64 {
 	for _, p := range rep.Thermal.Parts {
 		if p.Ref == "Q1" {
@@ -138,7 +141,7 @@ func TestSTM32FirmwareDrivesBoard(t *testing.T) {
 		if gate.Pin != "U1.29" || gate.Net != "/PWM" || gate.Drives != "Q1" || gate.Mode != "pwm" || gate.PeakPct != 35 || gate.LoadA != 3 {
 			t.Errorf("PA8: %+v", gate)
 		}
-		if got, want := q1Watts(rep), 9*fetRon*0.35; math.Abs(got-want) > 0.001 {
+		if got, want := q1Watts(rep), 9*q1Ron*0.35; math.Abs(got-want) > 0.001 {
 			t.Errorf("Q1 heat %.4f W, want I²·R·D = %.4f W", got, want)
 		}
 		if !strings.Contains(noteCodes(rep), "note.fw.stm32") || !strings.Contains(noteCodes(rep), "note.fw.duty") {
@@ -180,7 +183,7 @@ func TestSTM32Findings(t *testing.T) {
 					t.Errorf("%s has an unfilled placeholder: %s %s", f.ID, f.Title, f.Detail)
 				}
 			}
-			if full := 9 * fetRon; c.amps > 0 && math.Abs(q1Watts(rep)-full) > 0.001 {
+			if full := 9 * q1Ron; c.amps > 0 && math.Abs(q1Watts(rep)-full) > 0.001 {
 				t.Errorf("Q1 heat %.3f W, want the full %.3f W", q1Watts(rep), full)
 			}
 		})

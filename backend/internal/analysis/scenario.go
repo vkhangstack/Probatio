@@ -165,7 +165,7 @@ func connectorVoltage(value string) (float64, bool) {
 }
 
 var powerConnRe = regexp.MustCompile(`(?i)(BATT|BAT_|PWR|POWER|VIN|DC.?IN|DC.?JACK|BARREL|SUPPLY|USB|INPUT|_IN\b|\bIN\b|CHARGE)`)
-var regulatorRe = regexp.MustCompile(`(?i)(LDO|1117|\bREG|REGULATOR|LM78|\b(?:[A-Z]{1,3}-?)?7[89][LM]?(?:05|06|08|09|10|12|15|18|24|33)|R-78|LM2596|LM2576|LM2678|XL40|XL60|XL7|MP1584|MP2307|MP2315|AP2[12][0-9]{2}|AP73[0-9]{2}|ME6211|RT9013|HT73|XC6206|MIC5[0-9]{3}|NCP1117|SPX3819|TPS5|TPS6|TPS7|TLV7|MCP1700|MCP1702|LP2985|LP5907|LM317|LM2940|LM2675|AP63[0-9]{3}|BUCK|BOOST|DC-DC|DCDC|MINI360|SY8)`)
+var regulatorRe = regexp.MustCompile(`(?i)(LDO|1117|\bREG|REGULATOR|LM78|\b(?:[A-Z]{1,3}-?)?7[89][LM]?(?:05|06|08|09|10|12|15|18|24|33)|R-78|LM2596|LM257[56]|LM2678|LMR[0-9]{5}|AP62[0-9]{3}|LM108[4-6]|LM2937|MCP182[0-9]|XL40|XL60|XL7|MP1584|MP2307|MP2315|AP2[12][0-9]{2}|AP73[0-9]{2}|ME6211|RT9013|HT73|XC6206|MIC5[0-9]{3}|NCP1117|SPX3819|TPS5|TPS6|TPS7|TLV7|MCP1700|MCP1702|LP2985|LP5907|LM317|LM2940|LM2675|AP63[0-9]{3}|BUCK|BOOST|DC-DC|DCDC|MINI360|SY8)`)
 
 var clampDiodeRe = regexp.MustCompile(`(?i)(ZENER|BZT|BZX|MMSZ|SMAJ|SMBJ|SMCJ|P6KE|1\.5KE|TVS|ESD|PESD)`)
 
@@ -177,7 +177,7 @@ func seriesRank(f *kicad.Footprint) int {
 	return map[string]int{"F": 0, "Q": 1, "JP": 2, "SW": 3, "FB": 4, "L": 5, "R": 6, "D": 7}[bom.Prefix(f.Ref)]
 }
 
-var linearRe = regexp.MustCompile(`(?i)LDO|1117|LM78|\b(?:L|MC|UA|KA|NJM|TS|LM)?7[89][LM]?(?:05|06|08|09|10|12|15|18|24|33)|AP2[12][0-9]{2}|AP73[0-9]{2}|ME6211|RT9013|HT73|XC6206|MIC5[0-9]{3}|SPX3819|TPS7|MCP170|LP2985|LP5907|LM317|LM2940|TLV7`)
+var linearRe = regexp.MustCompile(`(?i)LDO|1117|LM78|\b(?:L|MC|UA|KA|NJM|TS|LM)?7[89][LM]?(?:05|06|08|09|10|12|15|18|24|33)|AP2[12][0-9]{2}|AP73[0-9]{2}|ME6211|RT9013|HT73|XC6206|MIC5[0-9]{3}|SPX3819|TPS7|MCP170|LP2985|LP5907|LM317|LM2940|LM2937|LM108[4-6]|MCP182[0-9]|TLV7`)
 
 // regulatorType is "linear", "switching" or "" for other parts. Names the patterns do not know are looked up
 // in KiCad's regulator libraries.
